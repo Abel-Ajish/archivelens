@@ -1,6 +1,6 @@
 const HOSTNAME_PATTERN = /^(?!-)([a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,}$/i;
 const PRIVATE_OR_LOCAL_HOST =
-  /^(localhost|.*\.local|.*\.localhost|.*\.internal)$/i;
+  /^(localhost|.*\.local|.*\.localhost|.*\.internal|.*\.arpa)$/i;
 
 export function normalizeUrl(input: string): string {
   let value = input.trim();
@@ -18,11 +18,23 @@ export function normalizeUrl(input: string): string {
   return `${host}${path}`;
 }
 
+function hasUnsafeHostChars(host: string): boolean {
+  return /[@\\:\[\]\s\u0000-\u001f]/.test(host);
+}
+
 export function isValidUrl(input: string): boolean {
+  if (!input || input.length > 2048) return false;
+  if (/[\s\u0000-\u001f\\]/.test(input.trim())) return false;
+  // Reject explicit non-http(s) schemes like javascript:, data:, file:, ftp:
+  const schemeMatch = input.trim().match(/^([a-z][a-z0-9+.-]*):/i);
+  if (schemeMatch && !["http", "https"].includes(schemeMatch[1].toLowerCase())) {
+    return false;
+  }
   const value = normalizeUrl(input);
   if (!value || value.length > 2048) return false;
-  if (/[\s\u0000-\u001f]/.test(value)) return false;
   const host = value.split("/")[0] ?? "";
+  if (!host || host.length > 253) return false;
+  if (hasUnsafeHostChars(host)) return false;
   if (!host.includes(".")) return false;
   if (PRIVATE_OR_LOCAL_HOST.test(host)) return false;
   return HOSTNAME_PATTERN.test(host);
@@ -31,14 +43,21 @@ export function isValidUrl(input: string): boolean {
 export function getUrlValidationError(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return "Please enter a website address.";
-  if (/[\s\u0000-\u001f]/.test(trimmed)) {
-    return "The address shouldn't contain spaces.";
+  if (/[\s\u0000-\u001f\\]/.test(trimmed)) {
+    return "The address shouldn't contain spaces or backslashes.";
+  }
+  const schemeMatch = trimmed.match(/^([a-z][a-z0-9+.-]*):/i);
+  if (schemeMatch && !["http", "https"].includes(schemeMatch[1].toLowerCase())) {
+    return "Only http and https website addresses are supported.";
   }
   const value = normalizeUrl(trimmed);
   if (value.length > 2048) {
     return "That website address is too long.";
   }
   const host = value.split("/")[0] ?? "";
+  if (hasUnsafeHostChars(host)) {
+    return "Please enter a standard domain name without ports or credentials.";
+  }
   if (!host.includes(".")) {
     return "That doesn't look like a valid website address. Try something like example.com.";
   }
@@ -60,7 +79,12 @@ export function isValidTimestamp(timestamp: string): boolean {
   if (month < 1 || month > 12) return false;
   if (day < 1 || day > 31) return false;
   if (hour > 23 || minute > 59 || second > 59) return false;
-  return true;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
 }
 
 export function yearOf(timestamp: string): number {
@@ -131,6 +155,29 @@ function sanitizeCsvCell(value: unknown): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+export function triggerFileDownload(
+  content: string,
+  mimeType: string,
+  filename: string,
+): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function exportCaptures(
   captures: {
     timestamp: string;
@@ -141,16 +188,14 @@ export function exportCaptures(
   }[],
   format: "json" | "csv",
 ): void {
-  if (typeof window === "undefined" || captures.length === 0) return;
-
-  let content: string;
-  let mimeType: string;
-  let extension: string;
+  if (captures.length === 0) return;
 
   if (format === "json") {
-    content = JSON.stringify(captures, null, 2);
-    mimeType = "application/json";
-    extension = "json";
+    triggerFileDownload(
+      JSON.stringify(captures, null, 2),
+      "application/json",
+      "captures.json",
+    );
   } else {
     const header = "timestamp,original,statuscode,mimetype,provider";
     const rows = captures.map((c) =>
@@ -158,19 +203,10 @@ export function exportCaptures(
         .map(sanitizeCsvCell)
         .join(","),
     );
-    content = [header, ...rows].join("\n");
-    mimeType = "text/csv;charset=utf-8";
-    extension = "csv";
+    triggerFileDownload(
+      [header, ...rows].join("\n"),
+      "text/csv;charset=utf-8",
+      "captures.csv",
+    );
   }
-
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `captures.${extension}`;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

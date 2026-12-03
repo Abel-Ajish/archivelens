@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-linen: #faf5ee;
@@ -22,6 +23,30 @@
   --shadow-lift: 0 4px 24px rgba(58, 48, 42, 0.07);
 }
 
+:root {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --color-linen: #161311;
+  --color-parchment: #1d1916;
+  --color-sand: #27211c;
+  --color-card: #1f1b18;
+  --color-ink: #f2ebe1;
+  --color-ink-muted: #b8aa9b;
+  --color-ink-faint: #928476;
+  --color-sienna: #df7f44;
+  --color-sienna-deep: #e68c52;
+  --color-sienna-ink: #f09e68;
+  --color-sienna-soft: #332319;
+  --color-rose: #d97777;
+  --color-warmline: #383029;
+
+  --shadow-whisper: 0 2px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 6px 28px rgba(0, 0, 0, 0.42);
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -32,6 +57,7 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 ::selection {
@@ -119,4 +145,18 @@ body {
 }
 .u-link:hover {
   background-size: 100% 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .lens-dot {
+    animation: none;
+  }
+  .capture-dot,
+  .u-link,
+  body {
+    transition: none;
+  }
 }

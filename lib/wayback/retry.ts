@@ -46,7 +46,11 @@ export function recordFailure(providerId: string): void {
 
 function isNonRetryableError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === "TimeoutError" || error.name === "AbortError") {
+  if (
+    error.name === "TimeoutError" ||
+    error.name === "AbortError" ||
+    error.name === "ResponseSizeLimitError"
+  ) {
     return true;
   }
   // Do not retry 4xx responses except 408 / 429

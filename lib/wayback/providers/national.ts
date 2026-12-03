@@ -1,4 +1,6 @@
 import type { ArchiveProvider, ProviderCapture } from "./types";
+import { readResponseTextBounded } from "../http";
+import { isValidTimestamp } from "../utils";
 
 interface NationalArchiveConfig {
   id: string;
@@ -30,7 +32,9 @@ function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
       });
       if (res.status === 404) return [];
       if (!res.ok) throw new Error(`${config.name} CDX error: ${res.status}`);
-      const text = (await res.text()).trim();
+      const text = (
+        await readResponseTextBounded(res, 5_000_000, { throwOnExceed: true })
+      ).trim();
       if (!text) return [];
       if (text.startsWith("<")) {
         throw new Error(`${config.name} returned HTML instead of JSON`);
@@ -50,7 +54,7 @@ function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
             mime?: string;
             mimetype?: string;
           };
-          if (typeof row.timestamp === "string" && /^\d{14}$/.test(row.timestamp)) {
+          if (typeof row.timestamp === "string" && isValidTimestamp(row.timestamp)) {
             captures.push({
               timestamp: row.timestamp,
               original: row.url ?? row.original ?? url,

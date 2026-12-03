@@ -27,7 +27,7 @@ export default async function ComparePage({ searchParams }: PageProps) {
           Compare snapshots
         </h1>
         <p className="mt-4 max-w-lg text-sm leading-relaxed text-ink-muted">
-          Place two moments in {target}&apos;s history side by side. Drag the
+          Place two moments in {valid ? target : "a website"}&apos;s history side by side. Drag the
           divider to reveal more of either version.
         </p>
       </header>

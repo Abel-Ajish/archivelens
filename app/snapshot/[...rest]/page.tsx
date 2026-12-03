@@ -38,6 +38,9 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { url, timestamp } = parseSnapshotParams((await params).rest);
+  if (!isValidUrl(url) || !isValidTimestamp(timestamp)) {
+    return { title: "Archived snapshot" };
+  }
   return { title: `${url} — ${formatDate(timestamp)}` };
 }
 

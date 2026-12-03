@@ -11,6 +11,8 @@ interface CaptureListProps {
   captures: Capture[];
   selectedTimestamp?: string;
   onSelect?: (capture: Capture) => void;
+  onPickCompare?: (capture: Capture) => void;
+  compareTimestamps?: string[];
   preview?: boolean;
 }
 
@@ -18,13 +20,17 @@ function CaptureRow({
   url,
   capture,
   selected,
+  isComparePicked,
   onSelect,
+  onPickCompare,
   preview,
 }: {
   url: string;
   capture: Capture;
   selected: boolean;
+  isComparePicked: boolean;
   onSelect?: (capture: Capture) => void;
+  onPickCompare?: (capture: Capture) => void;
   preview: boolean;
 }) {
   const [thumbOk, setThumbOk] = useState(true);
@@ -39,37 +45,50 @@ function CaptureRow({
   return (
     <li ref={rowRef} className="group relative">
       <div
-        className={`flex w-full items-center justify-between gap-4 px-4 py-3.5 transition-colors ${
+        className={`flex w-full flex-wrap items-center justify-between gap-4 rounded-lg px-4 py-3.5 transition-colors ${
           selected
-            ? "border-l-4 border-sienna bg-sienna-soft/60 pl-3"
-            : "hover:bg-sand/30"
+            ? "bg-sienna-soft/70 ring-1 ring-inset ring-sienna/35"
+            : "hover:bg-sand/40"
         }`}
       >
         <button
           type="button"
           onClick={() => onSelect?.(capture)}
-          className="flex flex-1 flex-col text-left focus:outline-none"
+          className="flex min-w-0 flex-1 flex-col text-left focus:outline-none"
           aria-current={selected ? "true" : undefined}
         >
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-ink">
-              {formatDate(capture.timestamp)}
-            </span>
+          <span className="flex items-center gap-2 text-sm font-medium text-ink">
+            <span>{formatDate(capture.timestamp)}</span>
             {selected && (
-              <span className="rounded bg-sienna/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-sienna-deep uppercase">
-                Active
+              <span className="text-xs font-normal text-sienna-deep">
+                · Active
               </span>
             )}
-          </div>
+          </span>
           <span className="text-xs text-ink-muted tabular-nums">
             {formatTime(capture.timestamp)}
+            {capture.mimetype ? ` · ${capture.mimetype}` : ""}
           </span>
         </button>
-        <span className="flex items-center gap-3">
+
+        <span className="flex flex-wrap items-center gap-4">
           <ProviderTag providerId={capture.provider} />
+          {onPickCompare && (
+            <button
+              type="button"
+              onClick={() => onPickCompare(capture)}
+              className={`u-link text-xs whitespace-nowrap ${
+                isComparePicked
+                  ? "font-medium text-sienna-deep"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {isComparePicked ? "Queued for compare" : "Compare"}
+            </button>
+          )}
           <Link
             href={`/snapshot/${url}/${capture.timestamp}?provider=${capture.provider}`}
-            className="u-link text-sm text-sienna-deep"
+            className="u-link text-sm whitespace-nowrap text-sienna-deep"
           >
             View snapshot →
           </Link>
@@ -86,6 +105,7 @@ function CaptureRow({
             <img
               src={`https://web.archive.org/web/${capture.timestamp}im_/${url}`}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-28 w-full rounded-md bg-sand object-cover"
               onError={() => setThumbOk(false)}
             />
@@ -112,6 +132,8 @@ export function CaptureList({
   captures,
   selectedTimestamp,
   onSelect,
+  onPickCompare,
+  compareTimestamps = [],
   preview = false,
 }: CaptureListProps) {
   if (captures.length === 0) {
@@ -123,14 +145,16 @@ export function CaptureList({
   }
 
   return (
-    <ul className="divide-y divide-warmline/50" aria-label="Captures">
+    <ul className="divide-y divide-warmline/40" aria-label="Captures">
       {captures.map((capture) => (
         <CaptureRow
           key={`${capture.provider}-${capture.timestamp}`}
           url={url}
           capture={capture}
           selected={capture.timestamp === selectedTimestamp}
+          isComparePicked={compareTimestamps.includes(capture.timestamp)}
           onSelect={onSelect}
+          onPickCompare={onPickCompare}
           preview={preview}
         />
       ))}

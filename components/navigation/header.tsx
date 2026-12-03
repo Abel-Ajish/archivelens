@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 const NAV_ITEMS = [
   { label: "Explore", href: "/" },
   { label: "Timeline", href: "/timeline" },
   { label: "Compare", href: "/compare" },
+  { label: "Saved", href: "/saved" },
   { label: "About", href: "/about" },
 ];
 
@@ -17,16 +19,16 @@ export function Header() {
 
   return (
     <header className="border-b border-warmline/60 bg-linen">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5 sm:px-10">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-6 py-5 sm:px-10">
         <Link
           href="/"
-          className="font-serif text-xl tracking-tight text-ink"
+          className="font-serif text-xl tracking-tight whitespace-nowrap text-ink shrink-0"
           onClick={() => setOpen(false)}
         >
           ArchiveLens
         </Link>
 
-        <nav aria-label="Primary" className="hidden items-center gap-10 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-8 md:flex">
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/"
@@ -37,7 +39,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`u-link text-sm transition-colors ${
+                className={`u-link text-sm whitespace-nowrap transition-colors shrink-0 ${
                   active ? "text-ink" : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -47,38 +49,42 @@ export function Header() {
           })}
         </nav>
 
-        <button
-          type="button"
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-ink md:hidden"
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-          aria-label={open ? "Close menu" : "Open menu"}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
+        <div className="flex items-center gap-3 shrink-0">
+          <ThemeToggle />
+
+          <button
+            type="button"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-ink md:hidden"
+            aria-expanded={open}
+            aria-controls="mobile-nav"
+            aria-label={open ? "Close menu" : "Open menu"}
+            onClick={() => setOpen((v) => !v)}
           >
-            {open ? (
-              <path
-                d="M5 5l10 10M15 5L5 15"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            ) : (
-              <path
-                d="M3 6h14M3 10h14M3 14h14"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            )}
-          </svg>
-        </button>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              {open ? (
+                <path
+                  d="M5 5l10 10M15 5L5 15"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              ) : (
+                <path
+                  d="M3 6h14M3 10h14M3 14h14"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              )}
+            </svg>
+          </button>
+        </div>
       </div>
 
       {open && (

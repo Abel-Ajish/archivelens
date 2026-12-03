@@ -24,8 +24,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error) {
-    console.error("ArchiveLens error:", error);
+    console.error("ArchiveLens error:", error.message);
   }
+
+  handleReset = () => {
+    this.setState({ hasError: false, error: null });
+  };
 
   render() {
     if (this.state.hasError) {
@@ -36,11 +40,16 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="flex flex-col items-center gap-4 py-16 text-center" role="alert">
           <h2 className="font-serif text-2xl text-ink">Something went wrong.</h2>
           <p className="max-w-md text-sm text-ink-muted">
-            An unexpected error occurred. Please try refreshing the page.
+            An unexpected error occurred while displaying this section.
           </p>
-          <Button variant="secondary" onClick={() => window.location.reload()}>
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button variant="primary" onClick={this.handleReset}>
+              Try again
+            </Button>
+            <Button variant="secondary" onClick={() => window.location.reload()}>
+              Refresh page
+            </Button>
+          </div>
         </div>
       );
     }

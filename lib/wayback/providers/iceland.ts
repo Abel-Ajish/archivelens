@@ -1,4 +1,6 @@
 import type { ArchiveProvider, ProviderCapture } from "./types";
+import { readResponseTextBounded } from "../http";
+import { isValidTimestamp } from "../utils";
 
 export const icelandProvider: ArchiveProvider = {
   id: "iceland",
@@ -19,7 +21,9 @@ export const icelandProvider: ArchiveProvider = {
     );
     if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Icelandic CDX error: ${res.status}`);
-    const text = (await res.text()).trim();
+    const text = (
+      await readResponseTextBounded(res, 5_000_000, { throwOnExceed: true })
+    ).trim();
     if (!text) return [];
     if (text.startsWith("<")) {
       throw new Error("Icelandic Web Archive returned HTML challenge");
@@ -36,7 +40,7 @@ export const icelandProvider: ArchiveProvider = {
           status?: string;
           mime?: string;
         };
-        if (typeof row.timestamp === "string" && /^\d{14}$/.test(row.timestamp)) {
+        if (typeof row.timestamp === "string" && isValidTimestamp(row.timestamp)) {
           captures.push({
             timestamp: row.timestamp,
             original: typeof row.url === "string" ? row.url : url,

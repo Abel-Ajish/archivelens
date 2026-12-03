@@ -1,5 +1,7 @@
 import { getProvider, fetchFromAllProviders, mergeCaptures } from "./providers";
 import { cached, CACHE_TTL } from "./cache";
+import { readResponseTextBounded } from "./http";
+import { checkCircuitBreaker, recordFailure, recordSuccess } from "./retry";
 import { isValidTimestamp, isValidUrl } from "./utils";
 import type { ProviderCapture } from "./providers/types";
 
@@ -97,35 +99,57 @@ export async function verifyCapture(
     return false;
   }
   const provider = getProvider(providerId ?? null);
-  try {
-    const captures = await provider.fetchCaptures(url, {
-      from: timestamp,
-      to: timestamp,
-      limit: 1,
-    });
-    if (captures.length > 0) return true;
-  } catch {
-    return null;
-  }
-  if (provider.id === "wayback") {
-    try {
-      const res = await fetch(
-        `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(url)}&output=json&fl=timestamp&from=${timestamp}&to=${timestamp}&limit=1`,
-        { signal: AbortSignal.timeout(15000) },
-      );
-      if (res.status === 404) return false;
-      if (res.ok) {
-        const text = (await res.text()).trim();
-        if (!text || text.startsWith("<")) return null;
-        const rows = JSON.parse(text) as unknown;
-        if (!Array.isArray(rows)) return false;
-        return rows
-          .slice(1)
-          .some((row) => Array.isArray(row) && row[0] === timestamp);
+
+  return cached<boolean | null>(
+    "verify",
+    { url, timestamp, provider: provider.id },
+    CACHE_TTL.summary,
+    async (): Promise<boolean | null> => {
+      try {
+        checkCircuitBreaker(provider.id);
+        const captures = await provider.fetchCaptures(url, {
+          from: timestamp,
+          to: timestamp,
+          limit: 1,
+        });
+        recordSuccess(provider.id);
+        if (captures.length > 0) return true;
+      } catch {
+        recordFailure(provider.id);
+        return null;
       }
-    } catch {
-      return null;
-    }
-  }
-  return false;
+      if (provider.id === "wayback") {
+        try {
+          checkCircuitBreaker("wayback");
+          const res = await fetch(
+            `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(url)}&output=json&fl=timestamp&from=${timestamp}&to=${timestamp}&limit=1`,
+            { signal: AbortSignal.timeout(8000) },
+          );
+          if (res.status === 404) {
+            recordSuccess("wayback");
+            return false;
+          }
+          if (res.ok) {
+            const text = (
+              await readResponseTextBounded(res, 256_000, { throwOnExceed: true })
+            ).trim();
+            if (!text || text.startsWith("<")) return null;
+            const rows = JSON.parse(text) as unknown;
+            recordSuccess("wayback");
+            if (!Array.isArray(rows)) return false;
+            return rows
+              .slice(1)
+              .some((row) => Array.isArray(row) && row[0] === timestamp);
+          }
+          recordFailure("wayback");
+          return null;
+        } catch {
+          recordFailure("wayback");
+          return null;
+        }
+      }
+      return false;
+    },
+    (res) => res !== null,
+  );
 }

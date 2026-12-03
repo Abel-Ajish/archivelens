@@ -1,5 +1,7 @@
 import type { ArchiveProvider, ProviderCapture } from "./types";
 import { cached, CACHE_TTL } from "../cache";
+import { readResponseTextBounded } from "../http";
+import { isValidTimestamp } from "../utils";
 
 export const commonCrawlProvider: ArchiveProvider = {
   id: "commoncrawl",
@@ -17,7 +19,10 @@ export const commonCrawlProvider: ArchiveProvider = {
           { signal: AbortSignal.timeout(15000) },
         );
         if (!res.ok) throw new Error("Common Crawl collinfo error");
-        const data = (await res.json()) as unknown;
+        const collText = await readResponseTextBounded(res, 1_000_000, {
+          throwOnExceed: true,
+        });
+        const data = JSON.parse(collText) as unknown;
         if (!Array.isArray(data)) return [];
         return data.filter(
           (item): item is { id: string } =>
@@ -42,7 +47,9 @@ export const commonCrawlProvider: ArchiveProvider = {
     );
     if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Common Crawl query error: ${res.status}`);
-    const text = (await res.text()).trim();
+    const text = (
+      await readResponseTextBounded(res, 5_000_000, { throwOnExceed: true })
+    ).trim();
     if (!text) return [];
     if (text.startsWith("<")) {
       throw new Error("Common Crawl returned HTML instead of JSON");
@@ -61,7 +68,7 @@ export const commonCrawlProvider: ArchiveProvider = {
           mimetype?: string;
           mime?: string;
         };
-        if (typeof row.timestamp !== "string" || !/^\d{14}$/.test(row.timestamp)) {
+        if (typeof row.timestamp !== "string" || !isValidTimestamp(row.timestamp)) {
           continue;
         }
         if (opts.from && row.timestamp.slice(0, opts.from.length) < opts.from) {

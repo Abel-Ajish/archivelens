@@ -19,6 +19,12 @@ function isValidRangeBound(value: string): boolean {
   return year >= 1990 && year <= 2100;
 }
 
+function isRangeOrdered(from: string, to: string): boolean {
+  const fromNorm = from.length === 4 ? `${from}01` : from;
+  const toNorm = to.length === 4 ? `${to}12` : to;
+  return fromNorm <= toNorm;
+}
+
 export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("url") ?? "";
   const from = request.nextUrl.searchParams.get("from") ?? "";
@@ -29,13 +35,13 @@ export async function GET(request: NextRequest) {
         error: "invalid",
         message: "That doesn't look like a valid website address.",
       },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
     );
   }
-  if (!isValidRangeBound(from) || !isValidRangeBound(to) || from > to) {
+  if (!isValidRangeBound(from) || !isValidRangeBound(to) || !isRangeOrdered(from, to)) {
     return NextResponse.json(
       { error: "invalid", message: "Invalid date range." },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
     );
   }
   const url = normalizeUrl(raw);
@@ -64,14 +70,16 @@ export async function GET(request: NextRequest) {
     if (result.status === "unreachable") {
       return NextResponse.json(
         { error: "unreachable", message: "The archive couldn't be reached." },
-        { status: 502 },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
       );
     }
-    return NextResponse.json(result.data);
+    return NextResponse.json(result.data, {
+      headers: { "Cache-Control": "private, max-age=60" },
+    });
   } catch {
     return NextResponse.json(
       { error: "unreachable", message: "The archive couldn't be reached." },
-      { status: 502 },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

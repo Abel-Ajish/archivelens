@@ -1,4 +1,6 @@
 import type { ArchiveProvider } from "./types";
+import { readResponseTextBounded } from "../http";
+import { isValidTimestamp } from "../utils";
 
 export const waybackProvider: ArchiveProvider = {
   id: "wayback",
@@ -26,7 +28,9 @@ export const waybackProvider: ArchiveProvider = {
     );
     if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Wayback CDX error: ${res.status}`);
-    const text = (await res.text()).trim();
+    const text = (
+      await readResponseTextBounded(res, 5_000_000, { throwOnExceed: true })
+    ).trim();
     if (!text) return [];
     if (text.startsWith("<")) {
       throw new Error("Wayback CDX returned HTML instead of JSON");
@@ -39,7 +43,7 @@ export const waybackProvider: ArchiveProvider = {
         (row): row is string[] =>
           Array.isArray(row) &&
           typeof row[0] === "string" &&
-          /^\d{14}$/.test(row[0]),
+          isValidTimestamp(row[0]),
       )
       .map((row) => ({
         timestamp: row[0],

@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
         error: "invalid",
         message: "That doesn't look like a valid website address.",
       },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
     );
   }
   const url = normalizeUrl(raw);
@@ -21,24 +21,27 @@ export async function GET(request: NextRequest) {
     if (result.status === "empty") {
       return NextResponse.json(
         { error: "empty", message: "No archived captures found." },
-        { status: 404 },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
       );
     }
     if (result.status === "unreachable") {
       return NextResponse.json(
         { error: "unreachable", message: "The archive couldn't be reached." },
-        { status: 502 },
+        { status: 502, headers: { "Cache-Control": "no-store" } },
       );
     }
-    return NextResponse.json({
-      url: result.data.url,
-      months: result.data.months,
-      providers: result.data.providers,
-    });
+    return NextResponse.json(
+      {
+        url: result.data.url,
+        months: result.data.months,
+        providers: result.data.providers,
+      },
+      { headers: { "Cache-Control": "private, max-age=300" } },
+    );
   } catch {
     return NextResponse.json(
       { error: "unreachable", message: "The archive couldn't be reached." },
-      { status: 502 },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

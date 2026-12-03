@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { EB_Garamond, Manrope } from "next/font/google";
+import { Suspense } from "react";
 import "./globals.css";
 import { Header } from "@/components/navigation/header";
 import { Footer } from "@/components/layout/footer";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { KeyboardShortcuts } from "@/components/ui/keyboard-shortcuts";
 import { OfflineBanner } from "@/components/ui/offline-detector";
 
 const ebGaramond = EB_Garamond({
@@ -33,11 +35,20 @@ export const metadata: Metadata = {
   },
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('archivelens-theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${ebGaramond.variable} ${manrope.variable}`}>
+    <html
+      lang="en"
+      className={`${ebGaramond.variable} ${manrope.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="flex min-h-screen flex-col bg-linen font-sans text-ink">
         <OfflineBanner />
         <Header />
@@ -45,6 +56,11 @@ export default function RootLayout({
           <ErrorBoundary>{children}</ErrorBoundary>
         </main>
         <Footer />
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <KeyboardShortcuts />
+          </Suspense>
+        </ErrorBoundary>
       </body>
     </html>
   );
