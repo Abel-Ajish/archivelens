@@ -3,20 +3,42 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SnapshotViewer } from "@/components/snapshot/snapshot-viewer";
 import { StateBlock } from "@/components/ui/state-block";
+import { getProvider } from "@/lib/wayback/providers";
 import { verifyCapture } from "@/lib/wayback/server";
-import { formatDate } from "@/lib/wayback/utils";
+import {
+  formatDate,
+  formatTime,
+  isValidTimestamp,
+  isValidUrl,
+  normalizeUrl,
+} from "@/lib/wayback/utils";
 
 interface PageProps {
   params: Promise<{ rest: string[] }>;
   searchParams: Promise<{ provider?: string }>;
 }
 
+function parseSnapshotParams(rest: string[]): { url: string; timestamp: string } {
+  const timestamp = rest[rest.length - 1] ?? "";
+  const rawUrl = rest
+    .slice(0, -1)
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    })
+    .join("/");
+  const url = isValidUrl(rawUrl) ? normalizeUrl(rawUrl) : rawUrl;
+  return { url, timestamp };
+}
+
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
-  const { rest } = await params;
-  const timestamp = rest[rest.length - 1] ?? "";
-  return { title: `${rest.slice(0, -1).join("/")} — ${formatDate(timestamp)}` };
+  const { url, timestamp } = parseSnapshotParams((await params).rest);
+  return { title: `${url} — ${formatDate(timestamp)}` };
 }
 
 export default async function SnapshotPage({
@@ -25,14 +47,28 @@ export default async function SnapshotPage({
 }: PageProps) {
   const { rest } = await params;
   const { provider } = await searchParams;
-  const timestamp = rest[rest.length - 1] ?? "";
-  const url = rest.slice(0, -1).join("/");
+  const { url, timestamp } = parseSnapshotParams(rest);
 
-  if (!/^\d{14}$/.test(timestamp) || !url) {
+  if (!isValidTimestamp(timestamp) || !url) {
     notFound();
   }
 
-  const available = await verifyCapture(url, timestamp, provider);
+  if (!isValidUrl(url)) {
+    return (
+      <div className="mx-auto max-w-6xl px-6 py-14 sm:px-10">
+        <StateBlock
+          title="That doesn't look like a valid website address."
+          actionLabel="Search another website"
+          actionHref="/"
+        >
+          Check the address and try again.
+        </StateBlock>
+      </div>
+    );
+  }
+
+  const resolvedProvider = getProvider(provider ?? null).id;
+  const available = await verifyCapture(url, timestamp, resolvedProvider);
   if (available === false) {
     return (
       <div className="mx-auto max-w-6xl px-6 py-14 sm:px-10">
@@ -72,15 +108,14 @@ export default async function SnapshotPage({
           {formatDate(timestamp)}
         </p>
         <p className="text-sm text-ink-muted tabular-nums">
-          {timestamp.slice(8, 10)}:{timestamp.slice(10, 12)}:
-          {timestamp.slice(12, 14)} UTC
+          {formatTime(timestamp)}
         </p>
       </header>
 
       <SnapshotViewer
         url={url}
         timestamp={timestamp}
-        provider={provider ?? "wayback"}
+        provider={resolvedProvider}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Capture } from "@/lib/wayback/types";
 import { formatDate, formatTime } from "@/lib/wayback/utils";
 import { ProviderTag } from "@/components/ui/provider-tag";
@@ -28,23 +28,39 @@ function CaptureRow({
   preview: boolean;
 }) {
   const [thumbOk, setThumbOk] = useState(true);
+  const rowRef = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (selected) {
+      rowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [selected]);
 
   return (
-    <li className="group relative">
+    <li ref={rowRef} className="group relative">
       <div
-        className={`flex w-full items-center justify-between gap-4 px-4 py-3.5 ${
-          selected ? "bg-sienna-soft/50" : ""
+        className={`flex w-full items-center justify-between gap-4 px-4 py-3.5 transition-colors ${
+          selected
+            ? "border-l-4 border-sienna bg-sienna-soft/60 pl-3"
+            : "hover:bg-sand/30"
         }`}
       >
         <button
           type="button"
           onClick={() => onSelect?.(capture)}
-          className="flex flex-1 flex-col text-left"
+          className="flex flex-1 flex-col text-left focus:outline-none"
           aria-current={selected ? "true" : undefined}
         >
-          <span className="text-sm font-medium text-ink">
-            {formatDate(capture.timestamp)}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-ink">
+              {formatDate(capture.timestamp)}
+            </span>
+            {selected && (
+              <span className="rounded bg-sienna/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-sienna-deep uppercase">
+                Active
+              </span>
+            )}
+          </div>
           <span className="text-xs text-ink-muted tabular-nums">
             {formatTime(capture.timestamp)}
           </span>
@@ -110,7 +126,7 @@ export function CaptureList({
     <ul className="divide-y divide-warmline/50" aria-label="Captures">
       {captures.map((capture) => (
         <CaptureRow
-          key={capture.timestamp}
+          key={`${capture.provider}-${capture.timestamp}`}
           url={url}
           capture={capture}
           selected={capture.timestamp === selectedTimestamp}

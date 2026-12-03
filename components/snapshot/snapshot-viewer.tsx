@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import type { Capture } from "@/lib/wayback/types";
 import { Button } from "@/components/ui/button";
@@ -33,49 +33,109 @@ export function SnapshotViewer({ url, timestamp, provider }: SnapshotViewerProps
     next?: Capture;
   }>({});
   const [loading, setLoading] = useState(true);
+  const [neighborsError, setNeighborsError] = useState(false);
+  const router = useRouter();
 
-  const loadNeighbors = useCallback(async () => {
-    setLoading(true);
-    const month = monthOf(timestamp);
-    try {
-      const res = await fetch(
-        `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${month}&to=${month}`,
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { captures: Capture[] };
-      const index = data.captures.findIndex((c) => c.timestamp === timestamp);
-      const result: { prev?: Capture; next?: Capture } = {};
-      if (index > 0) {
-        result.prev = data.captures[index - 1];
-      } else {
-        const prevRes = await fetch(
-          `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${shiftMonth(month, -1)}&to=${shiftMonth(month, -1)}`,
+  const loadNeighbors = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setNeighborsError(false);
+      const month = monthOf(timestamp);
+      try {
+        const res = await fetch(
+          `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${month}&to=${month}`,
+          { signal },
         );
-        if (prevRes.ok) {
-          const prevData = (await prevRes.json()) as { captures: Capture[] };
-          result.prev = prevData.captures[prevData.captures.length - 1];
+        if (signal?.aborted) return;
+        if (!res.ok) {
+          setNeighborsError(true);
+          return;
+        }
+        const data = (await res.json()) as { captures: Capture[] };
+        const index = data.captures.findIndex((c) => c.timestamp === timestamp);
+        const result: { prev?: Capture; next?: Capture } = {};
+        if (index > 0) {
+          result.prev = data.captures[index - 1];
+        } else {
+          const prevMonth = shiftMonth(month, -1);
+          const prevRes = await fetch(
+            `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${prevMonth}&to=${prevMonth}`,
+            { signal },
+          );
+          if (prevRes.ok) {
+            const prevData = (await prevRes.json()) as { captures: Capture[] };
+            result.prev = prevData.captures[prevData.captures.length - 1];
+          }
+        }
+        if (index >= 0 && index < data.captures.length - 1) {
+          result.next = data.captures[index + 1];
+        } else {
+          const nextMonth = shiftMonth(month, 1);
+          const nextRes = await fetch(
+            `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${nextMonth}&to=${nextMonth}`,
+            { signal },
+          );
+          if (nextRes.ok) {
+            const nextData = (await nextRes.json()) as { captures: Capture[] };
+            result.next = nextData.captures[0];
+          }
+        }
+        if (!signal?.aborted) {
+          setNeighbors(result);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+        if (!signal?.aborted) {
+          setNeighborsError(true);
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
         }
       }
-      if (index >= 0 && index < data.captures.length - 1) {
-        result.next = data.captures[index + 1];
-      } else {
-        const nextRes = await fetch(
-          `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${shiftMonth(month, 1)}&to=${shiftMonth(month, 1)}`,
-        );
-        if (nextRes.ok) {
-          const nextData = (await nextRes.json()) as { captures: Capture[] };
-          result.next = nextData.captures[0];
-        }
-      }
-      setNeighbors(result);
-    } finally {
-      setLoading(false);
-    }
-  }, [url, timestamp]);
+    },
+    [url, timestamp],
+  );
 
   useEffect(() => {
-    loadNeighbors();
+    const controller = new AbortController();
+    loadNeighbors(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadNeighbors]);
+
+  useEffect(() => {
+    function handleKeyDown(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key === "ArrowLeft" && neighbors.prev) {
+        event.preventDefault();
+        router.push(
+          `/snapshot/${url}/${neighbors.prev.timestamp}?provider=${neighbors.prev.provider}`,
+        );
+      } else if (event.key === "ArrowRight" && neighbors.next) {
+        event.preventDefault();
+        router.push(
+          `/snapshot/${url}/${neighbors.next.timestamp}?provider=${neighbors.next.provider}`,
+        );
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [neighbors, router, url]);
 
   const currentProvider = getProvider(provider);
   const snapshotUrl = currentProvider.replayUrl(timestamp, url);
@@ -111,7 +171,7 @@ export function SnapshotViewer({ url, timestamp, provider }: SnapshotViewerProps
         )}
         <Button
           variant="secondary"
-          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&b=${neighbors.next?.timestamp ?? ""}&provider=${provider}`}
+          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&b=${neighbors.next?.timestamp ?? ""}&provider=${currentProvider.id}`}
           disabled={!neighbors.next}
         >
           Compare
@@ -132,14 +192,55 @@ export function SnapshotViewer({ url, timestamp, provider }: SnapshotViewerProps
         </div>
       )}
 
+      {!loading && neighborsError && (
+        <p className="text-xs text-ink-faint">
+          Neighbouring captures couldn&apos;t be loaded right now.
+        </p>
+      )}
+
       <div className="snapshot-frame overflow-hidden rounded-xl border border-warmline/60">
-        <iframe
-          src={snapshotUrl}
-          title={`Archived snapshot of ${url} from ${formatDate(timestamp)}`}
-          className="h-[70vh] w-full border-0 bg-card"
-          sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-        />
+        {currentProvider.supportsPreview ? (
+          <iframe
+            src={snapshotUrl}
+            title={`Archived snapshot of ${url} from ${formatDate(timestamp)}`}
+            className="h-[70vh] w-full border-0 bg-card"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-4 px-6 py-20 text-center">
+            <p className="font-serif text-xl text-ink">
+              Embedded preview isn&apos;t available for {currentProvider.name}.
+            </p>
+            <p className="max-w-md text-sm text-ink-muted">
+              This archive indexes capture timestamps without serving an
+              embeddable snapshot page.
+            </p>
+            <a
+              href={`https://web.archive.org/web/${timestamp}/${url}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-sm text-sienna-deep"
+            >
+              Check Internet Archive for this timestamp ↗
+            </a>
+          </div>
+        )}
       </div>
+
+      {currentProvider.supportsPreview && (
+        <p className="text-xs text-ink-faint">
+          If the archived page appears blank or restricted inside the frame, use{" "}
+          <a
+            href={snapshotUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="u-link text-sienna-deep"
+          >
+            Open archived page ↗
+          </a>{" "}
+          to view it directly.
+        </p>
+      )}
 
       <dl className="grid gap-x-12 gap-y-4 sm:grid-cols-2">
         <div>

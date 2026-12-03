@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 export interface YearDensity {
   year: number;
@@ -16,28 +16,55 @@ interface YearStripProps {
 export function YearStrip({ years, selectedMonth, onSelect }: YearStripProps) {
   const dotRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const flatMonths = years.flatMap((y) => y.months);
+  const flatMonths = useMemo(
+    () => years.flatMap((y) => y.months),
+    [years],
+  );
+
+  useEffect(() => {
+    if (selectedMonth) {
+      const idx = flatMonths.indexOf(selectedMonth);
+      if (idx !== -1 && dotRefs.current[idx]) {
+        dotRefs.current[idx]?.scrollIntoView({
+          block: "nearest",
+          inline: "center",
+          behavior: "smooth",
+        });
+      }
+    }
+  }, [selectedMonth, flatMonths]);
 
   function focusMonth(index: number) {
+    if (flatMonths.length === 0) return -1;
     const clamped = Math.max(0, Math.min(flatMonths.length - 1, index));
     dotRefs.current[clamped]?.focus();
+    return clamped;
   }
 
   function handleKeyDown(event: KeyboardEvent, monthIndex: number) {
+    if (flatMonths.length === 0) return;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
-      focusMonth(monthIndex + 1);
+      const nextIndex = focusMonth(monthIndex + 1);
+      if (nextIndex >= 0) onSelect(flatMonths[nextIndex]);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
       event.preventDefault();
-      focusMonth(monthIndex - 1);
+      const prevIndex = focusMonth(monthIndex - 1);
+      if (prevIndex >= 0) onSelect(flatMonths[prevIndex]);
     } else if (event.key === "Home") {
       event.preventDefault();
-      focusMonth(0);
+      const idx = focusMonth(0);
+      if (idx >= 0) onSelect(flatMonths[idx]);
     } else if (event.key === "End") {
       event.preventDefault();
-      focusMonth(flatMonths.length - 1);
+      const idx = focusMonth(flatMonths.length - 1);
+      if (idx >= 0) onSelect(flatMonths[idx]);
     }
   }
+
+  const hasVisibleSelection = selectedMonth
+    ? flatMonths.includes(selectedMonth)
+    : false;
 
   let monthIndex = -1;
 
@@ -72,7 +99,11 @@ export function YearStrip({ years, selectedMonth, onSelect }: YearStripProps) {
                     className="capture-dot h-2 w-2 rounded-full bg-sienna"
                     onClick={() => onSelect(month)}
                     onKeyDown={(e) => handleKeyDown(e, current)}
-                    tabIndex={selected || (!selectedMonth && current === 0) ? 0 : -1}
+                    tabIndex={
+                      selected || (!hasVisibleSelection && current === 0)
+                        ? 0
+                        : -1
+                    }
                   />
                 );
               })}

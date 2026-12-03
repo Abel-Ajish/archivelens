@@ -1,36 +1,66 @@
 const HOSTNAME_PATTERN = /^(?!-)([a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,}$/i;
+const PRIVATE_OR_LOCAL_HOST =
+  /^(localhost|.*\.local|.*\.localhost|.*\.internal)$/i;
 
 export function normalizeUrl(input: string): string {
-  let value = input.trim().toLowerCase();
-  value = value.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
-  value = value.replace(/^www\./, "");
+  let value = input.trim();
+  // Strip both standard "scheme://" and Next.js path-collapsed "scheme:/"
+  value = value.replace(/^[a-z][a-z0-9+.-]*:\/+/i, "");
+  value = value.split(/[?#]/)[0] ?? "";
   value = value.replace(/\/+$/, "");
-  value = value.split(/[?#]/)[0];
-  return value;
+
+  const slashIndex = value.indexOf("/");
+  if (slashIndex === -1) {
+    return value.toLowerCase().replace(/^www\./, "");
+  }
+  const host = value.slice(0, slashIndex).toLowerCase().replace(/^www\./, "");
+  const path = value.slice(slashIndex);
+  return `${host}${path}`;
 }
 
 export function isValidUrl(input: string): boolean {
   const value = normalizeUrl(input);
   if (!value || value.length > 2048) return false;
-  if (/\s/.test(value)) return false;
-  const host = value.split("/")[0];
+  if (/[\s\u0000-\u001f]/.test(value)) return false;
+  const host = value.split("/")[0] ?? "";
   if (!host.includes(".")) return false;
+  if (PRIVATE_OR_LOCAL_HOST.test(host)) return false;
   return HOSTNAME_PATTERN.test(host);
 }
 
 export function getUrlValidationError(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return "Please enter a website address.";
-  if (/\s/.test(trimmed)) return "The address shouldn't contain spaces.";
+  if (/[\s\u0000-\u001f]/.test(trimmed)) {
+    return "The address shouldn't contain spaces.";
+  }
   const value = normalizeUrl(trimmed);
-  const host = value.split("/")[0];
+  if (value.length > 2048) {
+    return "That website address is too long.";
+  }
+  const host = value.split("/")[0] ?? "";
   if (!host.includes(".")) {
     return "That doesn't look like a valid website address. Try something like example.com.";
   }
-  if (!HOSTNAME_PATTERN.test(host)) {
+  if (PRIVATE_OR_LOCAL_HOST.test(host) || !HOSTNAME_PATTERN.test(host)) {
     return "That doesn't look like a valid website address. Check the domain and try again.";
   }
   return null;
+}
+
+export function isValidTimestamp(timestamp: string): boolean {
+  if (!/^\d{14}$/.test(timestamp)) return false;
+  const year = Number(timestamp.slice(0, 4));
+  const month = Number(timestamp.slice(4, 6));
+  const day = Number(timestamp.slice(6, 8));
+  const hour = Number(timestamp.slice(8, 10));
+  const minute = Number(timestamp.slice(10, 12));
+  const second = Number(timestamp.slice(12, 14));
+  if (year < 1990 || year > 2100) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  return true;
 }
 
 export function yearOf(timestamp: string): number {
@@ -61,21 +91,30 @@ const MONTHS = [
 ];
 
 export function formatDate(timestamp: string): string {
+  if (!timestamp || timestamp.length < 8) return timestamp || "Unknown date";
   const year = timestamp.slice(0, 4);
   const month = Number(timestamp.slice(4, 6));
   const day = Number(timestamp.slice(6, 8));
-  return `${day} ${MONTHS[month - 1]} ${year}`;
+  const monthName = MONTHS[month - 1];
+  if (!monthName || Number.isNaN(day) || day < 1 || day > 31) {
+    return year || timestamp;
+  }
+  return `${day} ${monthName} ${year}`;
 }
 
 export function formatTime(timestamp: string): string {
+  if (!timestamp || timestamp.length < 14) return "—";
   const time = timestamp.slice(8, 14);
   return `${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)} UTC`;
 }
 
 export function formatYearMonth(ym: string): string {
+  if (!ym || ym.length < 6) return ym || "Unknown period";
   const year = ym.slice(0, 4);
   const month = Number(ym.slice(4, 6));
-  return `${MONTHS[month - 1]} ${year}`;
+  const monthName = MONTHS[month - 1];
+  if (!monthName) return year || ym;
+  return `${monthName} ${year}`;
 }
 
 export function snapshotPreviewUrl(timestamp: string, url: string): string {
@@ -86,10 +125,24 @@ export function snapshotOpenUrl(timestamp: string, url: string): string {
   return `https://web.archive.org/web/${timestamp}/${url}`;
 }
 
+function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function exportCaptures(
-  captures: { timestamp: string; original: string; statuscode: string; mimetype: string; provider: string }[],
+  captures: {
+    timestamp: string;
+    original: string;
+    statuscode: string;
+    mimetype: string;
+    provider: string;
+  }[],
   format: "json" | "csv",
 ): void {
+  if (typeof window === "undefined" || captures.length === 0) return;
+
   let content: string;
   let mimeType: string;
   let extension: string;
@@ -102,11 +155,11 @@ export function exportCaptures(
     const header = "timestamp,original,statuscode,mimetype,provider";
     const rows = captures.map((c) =>
       [c.timestamp, c.original, c.statuscode, c.mimetype, c.provider]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .map(sanitizeCsvCell)
         .join(","),
     );
     content = [header, ...rows].join("\n");
-    mimeType = "text/csv";
+    mimeType = "text/csv;charset=utf-8";
     extension = "csv";
   }
 
@@ -115,6 +168,9 @@ export function exportCaptures(
   const a = document.createElement("a");
   a.href = url;
   a.download = `captures.${extension}`;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

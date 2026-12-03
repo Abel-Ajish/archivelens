@@ -1,15 +1,24 @@
 import type { Metadata } from "next";
 import { CompareView } from "@/components/compare/compare-view";
+import { StateBlock } from "@/components/ui/state-block";
+import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
 export const metadata: Metadata = { title: "Compare" };
 
 interface PageProps {
-  searchParams: Promise<{ url?: string; a?: string; b?: string; provider?: string }>;
+  searchParams: Promise<{
+    url?: string;
+    a?: string;
+    b?: string;
+    provider?: string;
+  }>;
 }
 
 export default async function ComparePage({ searchParams }: PageProps) {
   const { url, a, b, provider } = await searchParams;
-  const target = url ?? "apple.com";
+  const rawTarget = url ?? "apple.com";
+  const valid = isValidUrl(rawTarget);
+  const target = valid ? normalizeUrl(rawTarget) : rawTarget;
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-14 sm:px-10">
@@ -23,12 +32,22 @@ export default async function ComparePage({ searchParams }: PageProps) {
         </p>
       </header>
 
-      <CompareView
-        url={target}
-        initialYearA={a}
-        initialYearB={b}
-        initialProvider={provider}
-      />
+      {valid ? (
+        <CompareView
+          url={target}
+          initialYearA={a}
+          initialYearB={b}
+          initialProvider={provider}
+        />
+      ) : (
+        <StateBlock
+          title="That doesn't look like a valid website address."
+          actionLabel="Search another website"
+          actionHref="/"
+        >
+          Check the address and try again.
+        </StateBlock>
+      )}
     </div>
   );
 }

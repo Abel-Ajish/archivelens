@@ -25,6 +25,12 @@ export const metadata: Metadata = {
   },
   description:
     "Explore, revisit, and compare historical versions of websites preserved by the Internet Archive.",
+  openGraph: {
+    title: "ArchiveLens — See the web through time",
+    description:
+      "Explore, revisit, and compare historical versions of websites preserved by the Internet Archive.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({

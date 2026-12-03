@@ -10,6 +10,7 @@ export interface FetchOptions {
   from?: string;
   to?: string;
   limit?: number;
+  collapse?: string;
 }
 
 export interface ArchiveProvider {

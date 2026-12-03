@@ -15,6 +15,7 @@ export const waybackProvider: ArchiveProvider = {
     });
     if (opts.from) params.set("from", opts.from);
     if (opts.to) params.set("to", opts.to);
+    if (opts.collapse) params.set("collapse", opts.collapse);
     if (opts.limit) params.set("limit", String(opts.limit));
     const res = await fetch(
       `https://web.archive.org/cdx/search/cdx?${params.toString()}`,
@@ -23,14 +24,29 @@ export const waybackProvider: ArchiveProvider = {
         headers: { Accept: "application/json" },
       },
     );
+    if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Wayback CDX error: ${res.status}`);
-    const rows = (await res.json()) as string[][];
-    return rows.slice(1).map((row) => ({
-      timestamp: row[0],
-      original: row[1],
-      statuscode: row[2],
-      mimetype: row[3],
-      provider: "wayback",
-    }));
+    const text = (await res.text()).trim();
+    if (!text) return [];
+    if (text.startsWith("<")) {
+      throw new Error("Wayback CDX returned HTML instead of JSON");
+    }
+    const rows = JSON.parse(text) as unknown;
+    if (!Array.isArray(rows) || rows.length <= 1) return [];
+    return rows
+      .slice(1)
+      .filter(
+        (row): row is string[] =>
+          Array.isArray(row) &&
+          typeof row[0] === "string" &&
+          /^\d{14}$/.test(row[0]),
+      )
+      .map((row) => ({
+        timestamp: row[0],
+        original: typeof row[1] === "string" ? row[1] : url,
+        statuscode: typeof row[2] === "string" ? row[2] : "200",
+        mimetype: typeof row[3] === "string" ? row[3] : "text/html",
+        provider: "wayback",
+      }));
   },
 };

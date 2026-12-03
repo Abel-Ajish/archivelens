@@ -35,7 +35,7 @@ export function Button({
   ariaLabel,
 }: ButtonProps) {
   const classes = `${base} ${variants[variant]} ${className}`;
-  if (href) {
+  if (href && !disabled) {
     return (
       <Link href={href} className={classes} aria-label={ariaLabel}>
         {children}

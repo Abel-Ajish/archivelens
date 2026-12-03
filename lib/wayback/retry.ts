@@ -44,6 +44,20 @@ export function recordFailure(providerId: string): void {
   circuitBreakers.set(providerId, cb);
 }
 
+function isNonRetryableError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError" || error.name === "AbortError") {
+    return true;
+  }
+  // Do not retry 4xx responses except 408 / 429
+  const match = /\b(4\d{2})\b/.exec(error.message);
+  if (match) {
+    const code = Number(match[1]);
+    return code !== 408 && code !== 429;
+  }
+  return false;
+}
+
 export async function withRetry<T>(
   fn: () => Promise<T>,
   providerId: string,
@@ -58,12 +72,13 @@ export async function withRetry<T>(
       return result;
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
-      recordFailure(providerId);
-      if (attempt < maxRetries) {
-        const delay = Math.min(1000 * 2 ** attempt, 5000);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+      if (isNonRetryableError(lastError) || attempt >= maxRetries) {
+        break;
       }
+      const delay = Math.min(1000 * 2 ** attempt, 5000);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
+  recordFailure(providerId);
   throw lastError;
 }

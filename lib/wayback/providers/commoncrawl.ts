@@ -1,4 +1,4 @@
-import type { ArchiveProvider } from "./types";
+import type { ArchiveProvider, ProviderCapture } from "./types";
 import { cached, CACHE_TTL } from "../cache";
 
 export const commonCrawlProvider: ArchiveProvider = {
@@ -17,8 +17,16 @@ export const commonCrawlProvider: ArchiveProvider = {
           { signal: AbortSignal.timeout(15000) },
         );
         if (!res.ok) throw new Error("Common Crawl collinfo error");
-        return res.json();
+        const data = (await res.json()) as unknown;
+        if (!Array.isArray(data)) return [];
+        return data.filter(
+          (item): item is { id: string } =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof (item as { id?: unknown }).id === "string",
+        );
       },
+      (data) => data.length > 0,
     );
     const latest = indexes[0]?.id;
     if (!latest) throw new Error("No Common Crawl indexes available");
@@ -26,32 +34,63 @@ export const commonCrawlProvider: ArchiveProvider = {
     const params = new URLSearchParams({ url, output: "json" });
     if (opts.limit) params.set("limit", String(opts.limit));
     const res = await fetch(
-      `https://index.commoncrawl.org/${latest}-index?${params.toString()}`,
+      `https://index.commoncrawl.org/${encodeURIComponent(latest)}-index?${params.toString()}`,
       {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
         headers: { Accept: "application/json" },
       },
     );
+    if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Common Crawl query error: ${res.status}`);
-    const text = await res.text();
-    return text
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const row = JSON.parse(line) as {
-          timestamp: string;
-          original: string;
-          status: string;
-          mimetype: string;
+    const text = (await res.text()).trim();
+    if (!text) return [];
+    if (text.startsWith("<")) {
+      throw new Error("Common Crawl returned HTML instead of JSON");
+    }
+
+    const captures: ProviderCapture[] = [];
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("<")) continue;
+      try {
+        const row = JSON.parse(trimmed) as {
+          timestamp?: string;
+          original?: string;
+          url?: string;
+          status?: string;
+          mimetype?: string;
+          mime?: string;
         };
-        return {
+        if (typeof row.timestamp !== "string" || !/^\d{14}$/.test(row.timestamp)) {
+          continue;
+        }
+        if (opts.from && row.timestamp.slice(0, opts.from.length) < opts.from) {
+          continue;
+        }
+        if (opts.to && row.timestamp.slice(0, opts.to.length) > opts.to) {
+          continue;
+        }
+        captures.push({
           timestamp: row.timestamp,
-          original: row.original,
-          statuscode: row.status,
-          mimetype: row.mimetype,
+          original:
+            typeof row.original === "string"
+              ? row.original
+              : typeof row.url === "string"
+                ? row.url
+                : url,
+          statuscode: typeof row.status === "string" ? row.status : "200",
+          mimetype:
+            typeof row.mimetype === "string"
+              ? row.mimetype
+              : typeof row.mime === "string"
+                ? row.mime
+                : "text/html",
           provider: "commoncrawl",
-        };
-      });
+        });
+      } catch {
+        // Ignore malformed NDJSON lines
+      }
+    }
+    return captures;
   },
 };

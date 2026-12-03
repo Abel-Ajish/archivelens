@@ -1,4 +1,4 @@
-import type { ArchiveProvider } from "./types";
+import type { ArchiveProvider, ProviderCapture } from "./types";
 
 export const arquivoProvider: ArchiveProvider = {
   id: "arquivo",
@@ -10,6 +10,7 @@ export const arquivoProvider: ArchiveProvider = {
     const params = new URLSearchParams({ url, output: "json" });
     if (opts.from) params.set("from", opts.from);
     if (opts.to) params.set("to", opts.to);
+    if (opts.collapse) params.set("collapse", opts.collapse);
     params.set("limit", String(opts.limit ?? 10000));
     const res = await fetch(
       `https://arquivo.pt/wayback/cdx?${params.toString()}`,
@@ -18,26 +19,38 @@ export const arquivoProvider: ArchiveProvider = {
         headers: { Accept: "application/json" },
       },
     );
+    if (res.status === 404) return [];
     if (!res.ok) throw new Error(`Arquivo.pt CDX error: ${res.status}`);
-    const text = await res.text();
-    return text
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const row = JSON.parse(line) as {
-          timestamp: string;
-          url: string;
-          status: string;
-          mime: string;
+    const text = (await res.text()).trim();
+    if (!text) return [];
+    if (text.startsWith("<")) {
+      throw new Error("Arquivo.pt returned HTML instead of JSON");
+    }
+
+    const captures: ProviderCapture[] = [];
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("<")) continue;
+      try {
+        const row = JSON.parse(trimmed) as {
+          timestamp?: string;
+          url?: string;
+          status?: string;
+          mime?: string;
         };
-        return {
-          timestamp: row.timestamp,
-          original: row.url,
-          statuscode: row.status,
-          mimetype: row.mime,
-          provider: "arquivo",
-        };
-      });
+        if (typeof row.timestamp === "string" && /^\d{14}$/.test(row.timestamp)) {
+          captures.push({
+            timestamp: row.timestamp,
+            original: typeof row.url === "string" ? row.url : url,
+            statuscode: typeof row.status === "string" ? row.status : "200",
+            mimetype: typeof row.mime === "string" ? row.mime : "text/html",
+            provider: "arquivo",
+          });
+        }
+      } catch {
+        // Ignore malformed NDJSON lines
+      }
+    }
+    return captures;
   },
 };

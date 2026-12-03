@@ -1,4 +1,4 @@
-import type { ArchiveProvider } from "./types";
+import type { ArchiveProvider, ProviderCapture } from "./types";
 
 interface NationalArchiveConfig {
   id: string;
@@ -22,20 +22,27 @@ function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
       const params = new URLSearchParams({ url, output: "json" });
       if (opts.from) params.set("from", opts.from);
       if (opts.to) params.set("to", opts.to);
+      if (opts.collapse) params.set("collapse", opts.collapse);
       params.set("limit", String(opts.limit ?? 3000));
       const res = await fetch(`${config.cdxBase}?${params.toString()}`, {
         signal: AbortSignal.timeout(timeout),
         headers: { Accept: "application/json" },
       });
+      if (res.status === 404) return [];
       if (!res.ok) throw new Error(`${config.name} CDX error: ${res.status}`);
-      const text = await res.text();
-      return text
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => {
-          const row = JSON.parse(line) as {
-            timestamp: string;
+      const text = (await res.text()).trim();
+      if (!text) return [];
+      if (text.startsWith("<")) {
+        throw new Error(`${config.name} returned HTML instead of JSON`);
+      }
+
+      const captures: ProviderCapture[] = [];
+      for (const line of text.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("<")) continue;
+        try {
+          const row = JSON.parse(trimmed) as {
+            timestamp?: string;
             url?: string;
             original?: string;
             status?: string;
@@ -43,14 +50,20 @@ function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
             mime?: string;
             mimetype?: string;
           };
-          return {
-            timestamp: row.timestamp,
-            original: row.url ?? row.original ?? url,
-            statuscode: row.status ?? row.statuscode ?? "200",
-            mimetype: row.mime ?? row.mimetype ?? "text/html",
-            provider: config.id,
-          };
-        });
+          if (typeof row.timestamp === "string" && /^\d{14}$/.test(row.timestamp)) {
+            captures.push({
+              timestamp: row.timestamp,
+              original: row.url ?? row.original ?? url,
+              statuscode: row.status ?? row.statuscode ?? "200",
+              mimetype: row.mime ?? row.mimetype ?? "text/html",
+              provider: config.id,
+            });
+          }
+        } catch {
+          // Ignore malformed NDJSON lines
+        }
+      }
+      return captures;
     },
   };
 }

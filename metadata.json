@@ -1,0 +1,8 @@
+{
+  "name": "ArchiveLens",
+  "description": "Explore, revisit, and compare historical versions of websites preserved by the Internet Archive.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "permissions": []
+}

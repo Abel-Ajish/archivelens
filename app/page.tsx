@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SearchForm } from "@/components/ui/search-form";
 import { RecentSearches } from "@/components/ui/recent-searches";
@@ -32,13 +33,13 @@ export default function HomePage() {
         <div className="mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           <span className="text-sm text-ink-faint">Try an example</span>
           {EXAMPLES.map((domain) => (
-            <a
+            <Link
               key={domain}
               href={`/archive/${domain}`}
               className="u-link text-sm text-ink-muted hover:text-ink"
             >
               {domain}
-            </a>
+            </Link>
           ))}
         </div>
 

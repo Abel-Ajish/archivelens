@@ -1,4 +1,10 @@
-import type { ArchiveProvider, ProviderCapture, ProviderResult } from "./types";
+import type {
+  ArchiveProvider,
+  FetchOptions,
+  ProviderCapture,
+  ProviderResult,
+} from "./types";
+// Note: keeping rest of imports intact below via startLine 425 replacement
 import { withRetry } from "../retry";
 import { waybackProvider } from "./wayback";
 import { arquivoProvider } from "./arquivo";
@@ -429,7 +435,8 @@ const primaryProviders = providers.slice(0, 4);
 async function fetchProviders(
   providerList: ArchiveProvider[],
   url: string,
-  opts?: { from?: string; to?: string; limit?: number },
+  opts?: FetchOptions,
+  maxRetries = 1,
 ): Promise<ProviderResult[]> {
   const results: ProviderResult[] = [];
   for (let i = 0; i < providerList.length; i += CONCURRENCY) {
@@ -440,6 +447,7 @@ async function fetchProviders(
           const captures = await withRetry(
             () => provider.fetchCaptures(url, opts),
             provider.id,
+            maxRetries,
           );
           return { provider, captures };
         } catch (error) {
@@ -456,19 +464,21 @@ async function fetchProviders(
   return results;
 }
 
-const FALLBACK_LIMIT = 15;
+const FALLBACK_LIMIT = 10;
 
 export async function fetchFromAllProviders(
   url: string,
-  opts?: { from?: string; to?: string; limit?: number },
+  opts?: FetchOptions,
 ): Promise<ProviderResult[]> {
-  const primaryResults = await fetchProviders(primaryProviders, url, opts);
-  const primaryResponded = primaryResults.filter((r) => !r.error && r.captures.length > 0);
-  if (primaryResponded.length > 0) {
+  const primaryResults = await fetchProviders(primaryProviders, url, opts, 1);
+  const primaryHasCaptures = primaryResults.some(
+    (r) => !r.error && r.captures.length > 0,
+  );
+  if (primaryHasCaptures) {
     return primaryResults;
   }
   const fallbackProviders = nationalProviders.slice(0, FALLBACK_LIMIT);
-  const nationalResults = await fetchProviders(fallbackProviders, url, opts);
+  const nationalResults = await fetchProviders(fallbackProviders, url, opts, 0);
   return [...primaryResults, ...nationalResults];
 }
 

@@ -1,20 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TimelineSection } from "@/components/timeline/timeline-section";
+import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
 interface PageProps {
   params: Promise<{ url: string[] }>;
 }
 
+function parseArchiveUrl(segments: string[]): string {
+  const joined = segments
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    })
+    .join("/");
+  return isValidUrl(joined) ? normalizeUrl(joined) : joined;
+}
+
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
-  const url = (await params).url.join("/");
+  const url = parseArchiveUrl((await params).url);
   return { title: url };
 }
 
 export default async function ArchivePage({ params }: PageProps) {
-  const url = (await params).url.join("/");
+  const url = parseArchiveUrl((await params).url);
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-14 sm:px-10">

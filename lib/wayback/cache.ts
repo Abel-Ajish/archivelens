@@ -1,3 +1,4 @@
+const MAX_ENTRIES = 500;
 const cache = new Map<string, { data: unknown; expires: number }>();
 const inflight = new Map<string, Promise<unknown>>();
 
@@ -16,16 +17,34 @@ function cacheKey(prefix: string, params: Record<string, string>): string {
   return `${prefix}:${sorted}`;
 }
 
+function pruneCache(): void {
+  const now = Date.now();
+  for (const [k, entry] of cache.entries()) {
+    if (entry.expires <= now) {
+      cache.delete(k);
+    }
+  }
+  while (cache.size >= MAX_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+}
+
 export async function cached<T>(
   prefix: string,
   params: Record<string, string>,
   ttl: number,
   fetcher: () => Promise<T>,
+  shouldCache: (data: T) => boolean = () => true,
 ): Promise<T> {
   const key = cacheKey(prefix, params);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) {
     return hit.data as T;
+  }
+  if (hit) {
+    cache.delete(key);
   }
   const existing = inflight.get(key);
   if (existing) {
@@ -33,7 +52,10 @@ export async function cached<T>(
   }
   const promise = fetcher()
     .then((data) => {
-      cache.set(key, { data, expires: Date.now() + ttl });
+      if (shouldCache(data)) {
+        pruneCache();
+        cache.set(key, { data, expires: Date.now() + ttl });
+      }
       inflight.delete(key);
       return data;
     })
