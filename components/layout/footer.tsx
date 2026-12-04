@@ -14,6 +14,9 @@ export function Footer() {
             <Link href="/compare" className="u-link hover:text-ink">
               Compare
             </Link>
+            <Link href="/coverage" className="u-link hover:text-ink">
+              Coverage
+            </Link>
             <Link href="/saved" className="u-link hover:text-ink">
               Saved findings
             </Link>

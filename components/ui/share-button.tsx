@@ -2,24 +2,25 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { copyTextToClipboard } from "@/lib/wayback/clipboard";
+import { showToast } from "./toast";
 
 interface ShareButtonProps {
-  path: string;
+  path?: string;
   label?: string;
   description?: string;
-  variant?: "secondary" | "inline";
+  variant?: "secondary" | "inline" | "compact";
   align?: "left" | "right";
 }
 
 export function ShareButton({
   path,
   label = "Share",
-  description = "Copy this link to share this view.",
+  description = "Copy this link to share this archive finding.",
   variant = "secondary",
   align = "left",
 }: ShareButtonProps) {
   const [open, setOpen] = useState(false);
-  const [origin, setOrigin] = useState("");
+  const [currentHref, setCurrentHref] = useState(path ?? "");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -28,23 +29,30 @@ export function ShareButton({
   const popoverId = useId();
 
   useEffect(() => {
-    setOrigin(window.location.origin);
+    setCurrentHref(path ? `${window.location.origin}${path}` : window.location.href);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, []);
+  }, [path]);
 
-  const shareUrl = origin ? `${origin}${path}` : path;
+  const resolveShareUrl = useCallback(() => {
+    if (typeof window === "undefined") return path ?? "";
+    return path ? `${window.location.origin}${path}` : window.location.href;
+  }, [path]);
 
   const triggerCopy = useCallback(async (urlToCopy: string) => {
     if (timerRef.current) clearTimeout(timerRef.current);
     const ok = await copyTextToClipboard(urlToCopy);
-    setCopyState(ok ? "copied" : "manual");
     if (ok) {
+      setCopyState("copied");
+      showToast({ title: "Copied!", detail: urlToCopy });
       timerRef.current = setTimeout(() => {
         setCopyState("idle");
-      }, 2500);
+      }, 2400);
+      return true;
     }
+    setCopyState("manual");
+    return false;
   }, []);
 
   useEffect(() => {
@@ -75,33 +83,37 @@ export function ShareButton({
     };
   }, [open]);
 
-  async function handleToggle() {
-    const next = !open;
-    setOpen(next);
-    if (next) {
-      const full = `${window.location.origin}${path}`;
-      await triggerCopy(full);
+  async function handleShareClick() {
+    const full = resolveShareUrl();
+    setCurrentHref(full);
+    const ok = await triggerCopy(full);
+    if (!ok) {
+      setOpen(true);
       requestAnimationFrame(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
       });
+    } else if (open) {
+      setOpen(false);
     }
   }
 
   const triggerClassName =
     variant === "inline"
-      ? "u-link inline-flex items-center gap-1.5 text-xs text-sienna-deep"
-      : "inline-flex items-center justify-center gap-2 rounded-lg border border-warmline bg-transparent px-5 py-2.5 text-sm font-medium text-ink transition-all duration-150 hover:border-ink-faint hover:bg-sand/40";
+      ? "u-link inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-sienna-deep shrink-0"
+      : variant === "compact"
+        ? "inline-flex items-center gap-2 rounded-lg border border-warmline bg-card px-3.5 py-2 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors hover:border-ink-faint hover:text-ink shrink-0"
+        : "inline-flex items-center justify-center gap-2 rounded-lg border border-warmline bg-transparent px-5 py-2.5 text-sm font-medium whitespace-nowrap text-ink transition-all duration-150 hover:border-ink-faint hover:bg-sand/40 shrink-0";
 
   return (
     <div ref={wrapperRef} className="relative inline-block">
       <button
         ref={triggerRef}
         type="button"
-        onClick={handleToggle}
+        onClick={handleShareClick}
         aria-expanded={open}
-        aria-controls={popoverId}
-        aria-haspopup="dialog"
+        aria-controls={open ? popoverId : undefined}
+        title="Copy link to clipboard"
         className={triggerClassName}
       >
         <svg
@@ -112,15 +124,25 @@ export function ShareButton({
           aria-hidden="true"
           className="shrink-0"
         >
-          <path
-            d="M6.5 9.5L9.5 6.5M7.2 4.4L8.4 3.2a2.6 2.6 0 113.7 3.7l-1.2 1.2M8.8 11.6l-1.2 1.2a2.6 2.6 0 01-3.7-3.7l1.2-1.2"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          {copyState === "copied" ? (
+            <path
+              d="M3.5 8.5l3 3 6-6.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <path
+              d="M6.5 9.5L9.5 6.5M7.2 4.4L8.4 3.2a2.6 2.6 0 113.7 3.7l-1.2 1.2M8.8 11.6l-1.2 1.2a2.6 2.6 0 01-3.7-3.7l1.2-1.2"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
         </svg>
-        <span>{copyState === "copied" ? "Copied" : label}</span>
+        <span>{copyState === "copied" ? "Copied!" : label}</span>
       </button>
 
       {open && (
@@ -151,7 +173,7 @@ export function ShareButton({
               ref={inputRef}
               type="text"
               readOnly
-              value={shareUrl}
+              value={currentHref}
               aria-label="Shareable URL"
               onFocus={(e) => e.currentTarget.select()}
               onClick={(e) => e.currentTarget.select()}
@@ -159,21 +181,16 @@ export function ShareButton({
             />
             <button
               type="button"
-              onClick={() => triggerCopy(shareUrl)}
+              onClick={() => triggerCopy(currentHref)}
               className="shrink-0 rounded-lg bg-sienna-deep px-3 py-2 text-xs font-medium text-card transition hover:bg-sienna-ink"
             >
-              {copyState === "copied" ? "Copied" : "Copy"}
+              {copyState === "copied" ? "Copied!" : "Copy"}
             </button>
           </div>
-          <p
-            aria-live="polite"
-            className="mt-2 text-[11px] text-ink-faint"
-          >
+          <p aria-live="polite" className="mt-2 text-[11px] text-ink-faint">
             {copyState === "copied"
               ? "Copied to clipboard."
-              : copyState === "manual"
-                ? "Clipboard unavailable — press Ctrl+C or Cmd+C to copy."
-                : "Click Copy to place this URL on your clipboard."}
+              : "Clipboard unavailable — press Ctrl+C or Cmd+C to copy."}
           </p>
         </div>
       )}

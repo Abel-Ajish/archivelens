@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { showToast } from "./toast";
 import {
   BOOKMARKS_EVENT,
   BOOKMARKS_STORAGE_KEY,
   isComparisonSaved,
   isSnapshotSaved,
-  toggleSaveComparison,
-  toggleSaveSnapshot,
+  tryToggleSaveComparison,
+  tryToggleSaveSnapshot,
 } from "@/lib/wayback/bookmarks";
 
 type BookmarkButtonProps =
@@ -59,20 +60,34 @@ export function BookmarkButton(props: BookmarkButtonProps) {
 
   function handleClick() {
     if (props.kind === "snapshot") {
-      const next = toggleSaveSnapshot({
+      const res = tryToggleSaveSnapshot({
         url: props.url,
         timestamp: props.timestamp,
         provider: props.provider,
       });
-      setSaved(next);
+      if (!res.ok && res.error) {
+        showToast({ title: "Couldn't save finding", detail: res.error, durationMs: 4000 });
+        return;
+      }
+      setSaved(res.saved);
+      if (res.saved) {
+        showToast({ title: "Saved to findings", detail: props.url });
+      }
     } else {
-      const next = toggleSaveComparison({
+      const res = tryToggleSaveComparison({
         url: props.url,
         timestampA: props.timestampA,
         timestampB: props.timestampB,
         provider: props.provider,
       });
-      setSaved(next);
+      if (!res.ok && res.error) {
+        showToast({ title: "Couldn't save comparison", detail: res.error, durationMs: 4000 });
+        return;
+      }
+      setSaved(res.saved);
+      if (res.saved) {
+        showToast({ title: "Saved to findings", detail: props.url });
+      }
     }
   }
 

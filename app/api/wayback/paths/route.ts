@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit, classifyUpstreamError, errorJson } from "@/lib/wayback/api-guard";
 import { cached, CACHE_TTL } from "@/lib/wayback/cache";
 import { readResponseTextBounded } from "@/lib/wayback/http";
 import { arquivoProvider } from "@/lib/wayback/providers/arquivo";
 import { commonCrawlProvider } from "@/lib/wayback/providers/commoncrawl";
-import { ukgwaProvider } from "@/lib/wayback/providers/ukgwa";
+import { ukEuExitProvider, ukgwaProvider } from "@/lib/wayback/providers/ukgwa";
 import { eotProvider, untProvider } from "@/lib/wayback/providers/unt";
 import {
   estonianArchive,
@@ -50,11 +51,19 @@ function buildEntries(
 }
 
 export async function GET(request: NextRequest) {
+  const limited = checkRateLimit(request, "paths", {
+    maxRequests: 60,
+    windowMs: 60_000,
+  });
+  if (limited) return limited;
+
   const raw = request.nextUrl.searchParams.get("url") ?? "";
   if (!isValidUrl(raw)) {
-    return NextResponse.json(
-      { error: "invalid", message: "That doesn't look like a valid website address." },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+    return errorJson(
+      400,
+      "invalid",
+      "That doesn't look like a valid website address.",
+      { retryable: false },
     );
   }
 
@@ -117,6 +126,7 @@ export async function GET(request: NextRequest) {
         for (const fallback of [
           arquivoProvider,
           ukgwaProvider,
+          ukEuExitProvider,
           eotProvider,
           untProvider,
           estonianArchive,
@@ -142,19 +152,15 @@ export async function GET(request: NextRequest) {
     );
 
     if (result.status === "unreachable") {
-      return NextResponse.json(
-        { error: "unreachable", message: "Couldn't load archived subpages." },
-        { status: 502, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorJson(502, "unreachable", "Couldn't load archived subpages.", {
+        retryable: true,
+      });
     }
     return NextResponse.json(
       { paths: result.paths },
       { headers: { "Cache-Control": "private, max-age=300" } },
     );
-  } catch {
-    return NextResponse.json(
-      { error: "unreachable", message: "Couldn't load archived subpages." },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+  } catch (err) {
+    return classifyUpstreamError(err, "Couldn't load archived subpages.");
   }
 }

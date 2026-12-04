@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { label: "Explore", href: "/" },
   { label: "Timeline", href: "/timeline" },
   { label: "Compare", href: "/compare" },
+  { label: "Coverage", href: "/coverage" },
   { label: "Saved", href: "/saved" },
   { label: "Sources", href: "/sources" },
   { label: "About", href: "/about" },
@@ -29,7 +30,7 @@ export function Header() {
           ArchiveLens
         </Link>
 
-        <nav aria-label="Primary" className="hidden items-center gap-8 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-6 md:flex">
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/"

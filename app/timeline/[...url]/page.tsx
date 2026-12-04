@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { TimelineSection } from "@/components/timeline/timeline-section";
 import { PinSiteButton } from "@/components/ui/pin-site-button";
+import { ShareButton } from "@/components/ui/share-button";
 import { StateBlock } from "@/components/ui/state-block";
 import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
@@ -45,7 +46,15 @@ export default async function TimelinePage({ params }: PageProps) {
             <h1 className="font-serif text-4xl tracking-tight text-ink sm:text-5xl">
               Website history
             </h1>
-            {valid && <PinSiteButton url={url} />}
+            {valid && (
+              <div className="flex items-center gap-2">
+                <PinSiteButton url={url} />
+                <ShareButton
+                  variant="compact"
+                  description={`Direct link to the timeline for ${url}.`}
+                />
+              </div>
+            )}
           </div>
           <p className="mt-4 max-w-lg text-sm leading-relaxed text-ink-muted">
             {valid

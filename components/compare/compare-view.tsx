@@ -5,12 +5,17 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { ArchiveSummary, Capture } from "@/lib/wayback/types";
 import type { SnapshotInspection } from "@/lib/wayback/inspect";
+import { describeClientError, fetchApiJson } from "@/lib/wayback/client-fetch";
+import { formatCompareCitation } from "@/lib/wayback/citations";
 import { computeLineDiff } from "@/lib/wayback/diff";
+import { exportComparisonReport } from "@/lib/wayback/reports";
+import { copyTextToClipboard } from "@/lib/wayback/clipboard";
 import { BookmarkButton } from "@/components/ui/bookmark-button";
 import { Button } from "@/components/ui/button";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { addRecentSearch } from "@/components/ui/recent-searches";
 import { ShareButton } from "@/components/ui/share-button";
+import { showToast } from "@/components/ui/toast";
 import { getProvider } from "@/lib/wayback/providers";
 import {
   formatDate,
@@ -163,6 +168,7 @@ export function CompareView({
   const [error, setError] = useState<"invalid" | "empty" | "unreachable" | null>(
     null,
   );
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [capturesError, setCapturesError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [mode, setMode] = useState<CompareMode>("split");
@@ -225,6 +231,7 @@ export function CompareView({
     const controller = new AbortController();
     setSummaryLoading(true);
     setError(null);
+    setErrorMessage(null);
     setSummary(null);
     setCapturesA([]);
     setCapturesB([]);
@@ -234,27 +241,10 @@ export function CompareView({
 
     async function loadSummary() {
       try {
-        const res = await fetch(
+        const data = await fetchApiJson<ArchiveSummary>(
           `/api/wayback/summary?url=${encodeURIComponent(url)}`,
           { signal: controller.signal },
         );
-        if (controller.signal.aborted) return;
-        if (res.status === 400) {
-          setError("invalid");
-          setSummaryLoading(false);
-          return;
-        }
-        if (res.status === 404) {
-          setError("empty");
-          setSummaryLoading(false);
-          return;
-        }
-        if (!res.ok) {
-          setError("unreachable");
-          setSummaryLoading(false);
-          return;
-        }
-        const data = (await res.json()) as ArchiveSummary;
         if (!controller.signal.aborted) {
           if (!data.years || data.years.length === 0) {
             setError("empty");
@@ -266,7 +256,15 @@ export function CompareView({
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
         if (!controller.signal.aborted) {
-          setError("unreachable");
+          const info = describeClientError(err, "The archive couldn't be reached.");
+          if (info.kind === "invalid") {
+            setError("invalid");
+          } else if (info.kind === "empty") {
+            setError("empty");
+          } else {
+            setError("unreachable");
+            setErrorMessage(info.message);
+          }
           setSummaryLoading(false);
         }
       }
@@ -290,52 +288,43 @@ export function CompareView({
         const rangeA = isMonthScopedA ? initialYearA!.slice(0, 6) : yearA!;
         const rangeB = isMonthScopedB ? initialYearB!.slice(0, 6) : yearB!;
 
-        const [resA, resB] = await Promise.all([
-          fetch(
-            `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${rangeA}&to=${rangeA}`,
-            { signal: controller.signal },
-          ),
+        const dataA = await fetchApiJson<{ captures: Capture[] }>(
+          `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${rangeA}&to=${rangeA}`,
+          { signal: controller.signal },
+        );
+        const dataB =
           rangeB === rangeA
-            ? Promise.resolve(null)
-            : fetch(
+            ? dataA
+            : await fetchApiJson<{ captures: Capture[] }>(
                 `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${rangeB}&to=${rangeB}`,
                 { signal: controller.signal },
-              ),
-        ]);
+              );
         if (controller.signal.aborted) return;
 
-        if (!resA.ok || (resB && !resB.ok)) {
-          setCapturesError("Couldn't load one or both snapshots for comparison.");
-          setCapturesLoading(false);
-          return;
-        }
-
-        const dataA = (await resA.json()) as { captures: Capture[] };
-        const dataB = resB
-          ? ((await resB.json()) as { captures: Capture[] })
-          : dataA;
-
-        if (!controller.signal.aborted) {
-          const sameRange = rangeA === rangeB;
-          setCapturesA(dataA.captures);
-          setCapturesB(dataB.captures);
-          setCaptureA(
-            pickCapture(dataA.captures, initialYearA, false, initialProviderA),
-          );
-          setCaptureB(
-            pickCapture(
-              dataB.captures,
-              initialYearB,
-              sameRange && !initialYearB,
-              initialProviderB,
-            ),
-          );
-          setCapturesLoading(false);
-        }
+        const sameRange = rangeA === rangeB;
+        setCapturesA(dataA.captures);
+        setCapturesB(dataB.captures);
+        setCaptureA(
+          pickCapture(dataA.captures, initialYearA, false, initialProviderA),
+        );
+        setCaptureB(
+          pickCapture(
+            dataB.captures,
+            initialYearB,
+            sameRange && !initialYearB,
+            initialProviderB,
+          ),
+        );
+        setCapturesLoading(false);
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
         if (!controller.signal.aborted) {
-          setCapturesError("Couldn't load one or both snapshots for comparison.");
+          setCapturesError(
+            describeClientError(
+              err,
+              "Couldn't load one or both snapshots for comparison.",
+            ).message,
+          );
           setCapturesLoading(false);
         }
       }
@@ -409,26 +398,16 @@ export function CompareView({
 
     async function loadDiff() {
       try {
-        const [resA, resB] = await Promise.all([
-          fetch(
+        const [dataA, dataB] = await Promise.all([
+          fetchApiJson<SnapshotInspection>(
             `/api/wayback/inspect?url=${encodeURIComponent(url)}&timestamp=${captureA!.timestamp}&provider=${encodeURIComponent(provA.id)}`,
-            { signal: controller.signal },
+            { signal: controller.signal, timeoutMs: 25_000 },
           ),
-          fetch(
+          fetchApiJson<SnapshotInspection>(
             `/api/wayback/inspect?url=${encodeURIComponent(url)}&timestamp=${captureB!.timestamp}&provider=${encodeURIComponent(provB.id)}`,
-            { signal: controller.signal },
+            { signal: controller.signal, timeoutMs: 25_000 },
           ),
         ]);
-        if (controller.signal.aborted) return;
-        if (!resA.ok || !resB.ok) {
-          setDiffError("Couldn't extract text from one or both snapshots.");
-          setDiffLoading(false);
-          return;
-        }
-        const [dataA, dataB] = (await Promise.all([
-          resA.json(),
-          resB.json(),
-        ])) as [SnapshotInspection, SnapshotInspection];
         if (!controller.signal.aborted) {
           setInspectA(dataA);
           setInspectB(dataB);
@@ -437,7 +416,12 @@ export function CompareView({
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
         if (!controller.signal.aborted) {
-          setDiffError("Couldn't extract text from one or both snapshots.");
+          setDiffError(
+            describeClientError(
+              err,
+              "Couldn't extract text from one or both snapshots.",
+            ).message,
+          );
           setDiffLoading(false);
         }
       }
@@ -673,7 +657,7 @@ export function CompareView({
     return (
       <div className="py-16 text-center" role="alert">
         <h2 className="font-serif text-2xl text-ink">
-          {capturesError ?? "The archive couldn't be reached."}
+          {capturesError ?? errorMessage ?? "The archive couldn't be reached."}
         </h2>
         <p className="mt-3 text-sm text-ink-muted">
           Please try again in a moment.
@@ -839,10 +823,22 @@ export function CompareView({
                   5-year gap
                 </button>
               )}
+              {years[years.length - 1] - years[0] >= 1 && (
+                <button
+                  type="button"
+                  onClick={() => applyYearSpanPreset(1)}
+                  className="u-link hover:text-ink"
+                >
+                  1-year gap
+                </button>
+              )}
             </>
           )}
           <Link href={`/archive/${url}`} className="u-link text-sienna-deep">
             Full timeline →
+          </Link>
+          <Link href={`/coverage/${url}`} className="u-link text-ink-muted hover:text-ink">
+            Coverage &amp; live diff →
           </Link>
         </div>
       </div>
@@ -1125,6 +1121,53 @@ export function CompareView({
             >
               {tallFrame ? "Standard height" : "Taller frames"}
             </button>
+          )}
+          {captureA && captureB && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  exportComparisonReport({
+                    url,
+                    timestampA: captureA.timestamp,
+                    timestampB: captureB.timestamp,
+                    providerIdA: providerA.id,
+                    providerIdB: providerB.id,
+                    inspectA,
+                    inspectB,
+                    diffLines,
+                    format: "markdown",
+                  })
+                }
+                className="u-link text-xs whitespace-nowrap text-ink-muted hover:text-ink"
+              >
+                Export report (.md)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const citation = formatCompareCitation(
+                    {
+                      url,
+                      timestampA: captureA.timestamp,
+                      timestampB: captureB.timestamp,
+                      providerIdA: providerA.id,
+                      providerIdB: providerB.id,
+                    },
+                    "APA",
+                  );
+                  const ok = await copyTextToClipboard(citation);
+                  showToast(
+                    ok
+                      ? { title: "Copied!", detail: "Comparison citation copied (APA)." }
+                      : { title: "Clipboard unavailable", detail: "Copy URL from Share menu." },
+                  );
+                }}
+                className="u-link text-xs whitespace-nowrap text-ink-muted hover:text-ink"
+              >
+                Cite APA
+              </button>
+            </>
           )}
           {captureA && (
             <Link

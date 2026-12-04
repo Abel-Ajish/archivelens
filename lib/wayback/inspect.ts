@@ -8,6 +8,31 @@ export interface ExtractedHeading {
   text: string;
 }
 
+export interface StructuralLandmarkCount {
+  tag: "header" | "nav" | "main" | "section" | "article" | "aside" | "footer" | "form";
+  label: string;
+  count: number;
+}
+
+export interface StructuralMetrics {
+  h1: number;
+  h2: number;
+  h3: number;
+  links: number;
+  images: number;
+  forms: number;
+  lists: number;
+  tables: number;
+  scripts: number;
+  stylesheets: number;
+  wordCount: number;
+}
+
+export interface SnapshotStructure {
+  landmarks: StructuralLandmarkCount[];
+  metrics: StructuralMetrics;
+}
+
 export interface SnapshotInspection {
   url: string;
   timestamp: string;
@@ -19,6 +44,7 @@ export interface SnapshotInspection {
   headings: ExtractedHeading[];
   paragraphs: string[];
   links: ExtractedLink[];
+  structure?: SnapshotStructure;
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -39,6 +65,20 @@ const NAMED_ENTITIES: Record<string, string> = {
   reg: "®",
   trade: "™",
 };
+
+const LANDMARK_DEFS: {
+  tag: StructuralLandmarkCount["tag"];
+  label: string;
+}[] = [
+  { tag: "header", label: "Header" },
+  { tag: "nav", label: "Navigation" },
+  { tag: "main", label: "Main region" },
+  { tag: "section", label: "Sections" },
+  { tag: "article", label: "Articles" },
+  { tag: "aside", label: "Sidebar / Aside" },
+  { tag: "form", label: "Forms" },
+  { tag: "footer", label: "Footer" },
+];
 
 function safeFromCodePoint(code: number): string {
   if (
@@ -79,6 +119,11 @@ function stripNonContentHtml(html: string): string {
     .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ")
     .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, " ")
     .replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, " ");
+}
+
+function countTagMatches(html: string, pattern: RegExp): number {
+  const matches = html.match(pattern);
+  return matches ? matches.length : 0;
 }
 
 function extractMetaDescription(html: string): string {
@@ -125,7 +170,6 @@ function cleanArchivedHref(rawHref: string, baseUrl: string): string | null {
     return null;
   }
 
-  // Strip Wayback / Arquivo rewrite prefix like /web/20200101000000id_/https://...
   const waybackMatch = trimmed.match(
     /^(?:https?:\/\/web\.archive\.org)?\/web\/\d+(?:[a-z_]+)?\/(.+)$/i,
   );
@@ -171,6 +215,12 @@ export function inspectSnapshotHtml(
   const titleMatch = truncated.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? cleanText(titleMatch[1]) : meta.url;
   const description = extractMetaDescription(truncated);
+
+  const scriptCount = countTagMatches(truncated, /<script\b/gi);
+  const stylesheetCount = countTagMatches(
+    truncated,
+    /<link\b[^>]*rel\s*=\s*["'][^"']*stylesheet[^"']*["'][^>]*>/gi,
+  );
 
   const sanitized = stripNonContentHtml(truncated);
 
@@ -231,6 +281,29 @@ export function inspectSnapshotHtml(
     .split(/\s+/)
     .filter(Boolean);
 
+  const landmarks: StructuralLandmarkCount[] = LANDMARK_DEFS.map(({ tag, label }) => ({
+    tag,
+    label,
+    count: countTagMatches(sanitized, new RegExp(`<${tag}\\b`, "gi")),
+  }));
+
+  const structure: SnapshotStructure = {
+    landmarks,
+    metrics: {
+      h1: countTagMatches(sanitized, /<h1\b/gi),
+      h2: countTagMatches(sanitized, /<h2\b/gi),
+      h3: countTagMatches(sanitized, /<h3\b/gi),
+      links: countTagMatches(sanitized, /<a\b[^>]*href\s*=/gi),
+      images: countTagMatches(sanitized, /<img\b/gi),
+      forms: countTagMatches(sanitized, /<form\b/gi),
+      lists: countTagMatches(sanitized, /<(?:ul|ol)\b/gi),
+      tables: countTagMatches(sanitized, /<table\b/gi),
+      scripts: scriptCount,
+      stylesheets: stylesheetCount,
+      wordCount: allBodyWords.length,
+    },
+  };
+
   return {
     url: meta.url,
     timestamp: meta.timestamp,
@@ -242,5 +315,6 @@ export function inspectSnapshotHtml(
     headings,
     paragraphs,
     links,
+    structure,
   };
 }

@@ -1,3 +1,4 @@
+import { formatCompareCitation, formatSnapshotCitation } from "./citations";
 import {
   formatDate,
   formatTime,
@@ -28,6 +29,11 @@ export interface SavedComparison {
 }
 
 export type SavedFinding = SavedSnapshot | SavedComparison;
+
+export interface StorageWriteResult {
+  ok: boolean;
+  error?: string;
+}
 
 export const BOOKMARKS_STORAGE_KEY = "archivelens-bookmarks";
 export const BOOKMARKS_EVENT = "archivelens-bookmarks-change";
@@ -107,13 +113,34 @@ export function getSavedFindings(): SavedFinding[] {
   }
 }
 
-function persistFindings(items: SavedFinding[]): void {
-  if (typeof window === "undefined") return;
+export function getBookmarksFootprintBytes(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_STORAGE_KEY) ?? "";
+    return new TextEncoder().encode(raw).length;
+  } catch {
+    return 0;
+  }
+}
+
+function persistFindings(items: SavedFinding[]): StorageWriteResult {
+  if (typeof window === "undefined") {
+    return { ok: false, error: "Browser storage is unavailable." };
+  }
   try {
     localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(items));
     window.dispatchEvent(new CustomEvent(BOOKMARKS_EVENT));
-  } catch {
-    // Ignore storage quota or private browsing errors
+    return { ok: true };
+  } catch (error) {
+    const isQuota =
+      error instanceof DOMException &&
+      (error.name === "QuotaExceededError" || error.code === 22);
+    return {
+      ok: false,
+      error: isQuota
+        ? "Browser storage is full. Export and clear older findings to make space."
+        : "Browser storage is blocked or read-only in this window.",
+    };
   }
 }
 
@@ -131,21 +158,21 @@ export function isComparisonSaved(
   return getSavedFindings().some((item) => item.id === id);
 }
 
-export function toggleSaveSnapshot(input: {
+export function tryToggleSaveSnapshot(input: {
   url: string;
   timestamp: string;
   provider: string;
   note?: string;
-}): boolean {
+}): { saved: boolean; ok: boolean; error?: string } {
   if (!isValidUrl(input.url) || !isValidTimestamp(input.timestamp)) {
-    return false;
+    return { saved: false, ok: false, error: "Invalid snapshot details." };
   }
   const id = snapshotId(input.url, input.timestamp);
   const current = getSavedFindings();
   const exists = current.some((item) => item.id === id);
   if (exists) {
-    persistFindings(current.filter((item) => item.id !== id));
-    return false;
+    const write = persistFindings(current.filter((item) => item.id !== id));
+    return { saved: write.ok ? false : true, ok: write.ok, error: write.error };
   }
   const next: SavedSnapshot = {
     id,
@@ -156,26 +183,35 @@ export function toggleSaveSnapshot(input: {
     note: sanitizeNote(input.note ?? ""),
     savedAt: Date.now(),
   };
-  persistFindings([next, ...current]);
-  return true;
+  const write = persistFindings([next, ...current]);
+  return { saved: write.ok, ok: write.ok, error: write.error };
 }
 
-export function toggleSaveComparison(input: {
+export function toggleSaveSnapshot(input: {
+  url: string;
+  timestamp: string;
+  provider: string;
+  note?: string;
+}): boolean {
+  return tryToggleSaveSnapshot(input).saved;
+}
+
+export function tryToggleSaveComparison(input: {
   url: string;
   timestampA: string;
   timestampB: string;
   provider: string;
   note?: string;
-}): boolean {
+}): { saved: boolean; ok: boolean; error?: string } {
   if (!isValidUrl(input.url) || !input.timestampA || !input.timestampB) {
-    return false;
+    return { saved: false, ok: false, error: "Invalid comparison details." };
   }
   const id = compareId(input.url, input.timestampA, input.timestampB);
   const current = getSavedFindings();
   const exists = current.some((item) => item.id === id);
   if (exists) {
-    persistFindings(current.filter((item) => item.id !== id));
-    return false;
+    const write = persistFindings(current.filter((item) => item.id !== id));
+    return { saved: write.ok ? false : true, ok: write.ok, error: write.error };
   }
   const next: SavedComparison = {
     id,
@@ -187,25 +223,35 @@ export function toggleSaveComparison(input: {
     note: sanitizeNote(input.note ?? ""),
     savedAt: Date.now(),
   };
-  persistFindings([next, ...current]);
-  return true;
+  const write = persistFindings([next, ...current]);
+  return { saved: write.ok, ok: write.ok, error: write.error };
 }
 
-export function updateFindingNote(id: string, note: string): void {
+export function toggleSaveComparison(input: {
+  url: string;
+  timestampA: string;
+  timestampB: string;
+  provider: string;
+  note?: string;
+}): boolean {
+  return tryToggleSaveComparison(input).saved;
+}
+
+export function updateFindingNote(id: string, note: string): StorageWriteResult {
   const safeNote = sanitizeNote(note);
   const current = getSavedFindings();
-  persistFindings(
+  return persistFindings(
     current.map((item) => (item.id === id ? { ...item, note: safeNote } : item)),
   );
 }
 
-export function removeFinding(id: string): void {
+export function removeFinding(id: string): StorageWriteResult {
   const current = getSavedFindings();
-  persistFindings(current.filter((item) => item.id !== id));
+  return persistFindings(current.filter((item) => item.id !== id));
 }
 
-export function clearAllFindings(): void {
-  persistFindings([]);
+export function clearAllFindings(): StorageWriteResult {
+  return persistFindings([]);
 }
 
 export function importFindingsFromJson(rawJson: string): {
@@ -239,7 +285,10 @@ export function importFindingsFromJson(rawJson: string): {
     const existingIds = new Set(existing.map((item) => item.id));
     const toAdd = validIncoming.filter((item) => !existingIds.has(item.id));
     if (toAdd.length > 0) {
-      persistFindings([...toAdd, ...existing]);
+      const write = persistFindings([...toAdd, ...existing]);
+      if (!write.ok) {
+        return { added: 0, error: write.error };
+      }
     }
     return { added: toAdd.length };
   } catch {
@@ -298,4 +347,48 @@ export function exportFindings(
   }
 
   triggerFileDownload(content, mimeType, `archivelens-findings.${ext}`);
+}
+
+export function exportFindingsBibliography(
+  findings: SavedFinding[],
+  style: "APA" | "MLA",
+): void {
+  if (typeof window === "undefined" || findings.length === 0) return;
+  const lines = [
+    `ArchiveLens Research Bibliography (${style})`,
+    `Exported ${new Date().toISOString().slice(0, 10)}`,
+    "",
+  ];
+  findings.forEach((item, index) => {
+    const entry =
+      item.kind === "snapshot"
+        ? formatSnapshotCitation(
+            {
+              url: item.url,
+              timestamp: item.timestamp,
+              providerId: item.provider,
+            },
+            style,
+          )
+        : formatCompareCitation(
+            {
+              url: item.url,
+              timestampA: item.timestampA,
+              timestampB: item.timestampB,
+              providerIdA: item.provider,
+              providerIdB: item.provider,
+            },
+            style,
+          );
+    lines.push(`${index + 1}. ${entry}`);
+    if (item.note.trim()) {
+      lines.push(`   Note: ${item.note.trim()}`);
+    }
+    lines.push("");
+  });
+  triggerFileDownload(
+    lines.join("\n"),
+    "text/plain;charset=utf-8",
+    `archivelens-bibliography-${style.toLowerCase()}.txt`,
+  );
 }

@@ -6,14 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { getSavedFindings, type SavedFinding } from "@/lib/wayback/bookmarks";
 import { NOTABLE_ARCHIVES } from "@/lib/wayback/collections";
 import { getPinnedSites } from "@/lib/wayback/history";
+import { copyTextToClipboard } from "@/lib/wayback/clipboard";
 import { toggleThemeMode } from "@/lib/wayback/theme";
 import { getUrlValidationError, isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 import { addRecentSearch } from "./recent-searches";
+import { showToast } from "./toast";
 
 export const OPEN_SEARCH_EVENT = "archivelens:open-search";
 export const OPEN_SHORTCUTS_EVENT = "archivelens:open-shortcuts";
 
-type JumpDestination = "archive" | "timeline" | "compare";
+type JumpDestination = "archive" | "timeline" | "compare" | "coverage";
 
 const SHORTCUT_GROUPS = [
   {
@@ -23,6 +25,7 @@ const SHORTCUT_GROUPS = [
       { keys: ["E"], description: "Go to Explore home" },
       { keys: ["T"], description: "Open Timeline (for current site if active)" },
       { keys: ["C"], description: "Open Compare (for current site if active)" },
+      { keys: ["V"], description: "Open Coverage & live check (for current site)" },
       { keys: ["B"], description: "Open Saved findings & bookmarks" },
       { keys: ["R"], description: "Explore a random notable archive" },
     ],
@@ -44,6 +47,7 @@ const SHORTCUT_GROUPS = [
       { keys: ["M"], description: "Cycle mode (Split / Wipe / Onion skin / Text diff)" },
       { keys: ["X"], description: "Swap Snapshot A and Snapshot B" },
       { keys: ["[" , "]"], description: "Step Snapshot B to older or newer year" },
+      { keys: ["L"], description: "Copy current URL to share" },
       { keys: ["D"], description: "Toggle Dark and Light mode" },
       { keys: ["?"], description: "Show or hide keyboard shortcuts" },
     ],
@@ -112,6 +116,14 @@ function extractContextUrl(
     return {
       domain: isValidUrl(rawDomain) ? normalizeUrl(rawDomain) : null,
       snapshotTimestamp: ts && /^\d{14}$/.test(ts) ? ts : null,
+      provider,
+    };
+  }
+  if (pathname.startsWith("/coverage/")) {
+    const raw = safeDecodeURIComponent(pathname.slice("/coverage/".length));
+    return {
+      domain: isValidUrl(raw) ? normalizeUrl(raw) : null,
+      snapshotTimestamp: null,
       provider,
     };
   }
@@ -285,6 +297,12 @@ export function KeyboardShortcuts() {
         return;
       }
 
+      if (key === "v") {
+        event.preventDefault();
+        router.push(context.domain ? `/coverage/${context.domain}` : "/coverage");
+        return;
+      }
+
       if (key === "b") {
         event.preventDefault();
         router.push("/saved");
@@ -294,6 +312,17 @@ export function KeyboardShortcuts() {
       if (key === "d") {
         event.preventDefault();
         toggleThemeMode();
+        return;
+      }
+
+      if (key === "l") {
+        event.preventDefault();
+        const currentUrl = window.location.href;
+        void copyTextToClipboard(currentUrl).then((ok) => {
+          if (ok) {
+            showToast({ title: "Copied!", detail: currentUrl });
+          }
+        });
         return;
       }
 
@@ -323,6 +352,8 @@ export function KeyboardShortcuts() {
       router.push(`/timeline/${normalized}`);
     } else if (dest === "compare") {
       router.push(`/compare?url=${encodeURIComponent(normalized)}`);
+    } else if (dest === "coverage") {
+      router.push(`/coverage/${normalized}`);
     } else {
       router.push(`/archive/${normalized}`);
     }
@@ -405,6 +436,7 @@ export function KeyboardShortcuts() {
                       { id: "archive", label: "Archive overview" },
                       { id: "timeline", label: "Timeline" },
                       { id: "compare", label: "Compare" },
+                      { id: "coverage", label: "Coverage" },
                     ] as const
                   ).map((item) => (
                     <button
@@ -603,6 +635,9 @@ export function KeyboardShortcuts() {
                   </Link>
                   <Link href="/compare" className="u-link w-fit text-sienna-deep">
                     Compare snapshots
+                  </Link>
+                  <Link href="/coverage" className="u-link w-fit text-sienna-deep">
+                    Coverage &amp; live check
                   </Link>
                   <Link href="/saved" className="u-link w-fit text-sienna-deep">
                     Saved findings

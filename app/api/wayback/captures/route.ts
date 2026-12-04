@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit, classifyUpstreamError, errorJson } from "@/lib/wayback/api-guard";
 import { fetchFromAllProviders, mergeCaptures } from "@/lib/wayback/providers";
 import { cached, CACHE_TTL } from "@/lib/wayback/cache";
 import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
@@ -26,23 +27,27 @@ function isRangeOrdered(from: string, to: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
+  const limited = checkRateLimit(request, "captures", {
+    maxRequests: 120,
+    windowMs: 60_000,
+  });
+  if (limited) return limited;
+
   const raw = request.nextUrl.searchParams.get("url") ?? "";
   const from = request.nextUrl.searchParams.get("from") ?? "";
   const to = request.nextUrl.searchParams.get("to") ?? "";
   if (!isValidUrl(raw)) {
-    return NextResponse.json(
-      {
-        error: "invalid",
-        message: "That doesn't look like a valid website address.",
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+    return errorJson(
+      400,
+      "invalid",
+      "That doesn't look like a valid website address.",
+      { retryable: false },
     );
   }
   if (!isValidRangeBound(from) || !isValidRangeBound(to) || !isRangeOrdered(from, to)) {
-    return NextResponse.json(
-      { error: "invalid", message: "Invalid date range." },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return errorJson(400, "invalid", "Invalid date range.", {
+      retryable: false,
+    });
   }
   const url = normalizeUrl(raw);
   try {
@@ -68,18 +73,14 @@ export async function GET(request: NextRequest) {
       (res) => res.status !== "unreachable",
     );
     if (result.status === "unreachable") {
-      return NextResponse.json(
-        { error: "unreachable", message: "The archive couldn't be reached." },
-        { status: 502, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorJson(502, "unreachable", "The archive couldn't be reached.", {
+        retryable: true,
+      });
     }
     return NextResponse.json(result.data, {
       headers: { "Cache-Control": "private, max-age=60" },
     });
-  } catch {
-    return NextResponse.json(
-      { error: "unreachable", message: "The archive couldn't be reached." },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+  } catch (err) {
+    return classifyUpstreamError(err, "The archive couldn't be reached.");
   }
 }

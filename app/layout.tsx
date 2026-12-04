@@ -7,6 +7,7 @@ import { Footer } from "@/components/layout/footer";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { KeyboardShortcuts } from "@/components/ui/keyboard-shortcuts";
 import { OfflineBanner } from "@/components/ui/offline-detector";
+import { ToastRegion } from "@/components/ui/toast";
 
 const ebGaramond = EB_Garamond({
   subsets: ["latin"],
@@ -56,6 +57,7 @@ export default function RootLayout({
           <ErrorBoundary>{children}</ErrorBoundary>
         </main>
         <Footer />
+        <ToastRegion />
         <ErrorBoundary fallback={null}>
           <Suspense fallback={null}>
             <KeyboardShortcuts />

@@ -10,7 +10,7 @@ import { waybackProvider } from "./wayback";
 import { arquivoProvider } from "./arquivo";
 import { commonCrawlProvider } from "./commoncrawl";
 import { icelandProvider } from "./iceland";
-import { ukgwaProvider } from "./ukgwa";
+import { ukEuExitProvider, ukgwaProvider } from "./ukgwa";
 import { eotProvider, untProvider } from "./unt";
 import { webcitationProvider } from "./webcitation";
 import {
@@ -423,6 +423,7 @@ export const providers: ArchiveProvider[] = [
   waybackProvider,
   arquivoProvider,
   ukgwaProvider,
+  ukEuExitProvider,
   eotProvider,
   untProvider,
   estonianArchive,
@@ -451,6 +452,7 @@ export const primaryProviders: ArchiveProvider[] = [
   waybackProvider,
   arquivoProvider,
   ukgwaProvider,
+  ukEuExitProvider,
   eotProvider,
   untProvider,
   estonianArchive,
@@ -513,6 +515,7 @@ const PRIORITY = [
   "wayback",
   "arquivo",
   "ukgwa",
+  "euexit",
   "eot",
   "unt",
   "estonia",

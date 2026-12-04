@@ -7,6 +7,8 @@ import {
   BOOKMARKS_STORAGE_KEY,
   clearAllFindings,
   exportFindings,
+  exportFindingsBibliography,
+  getBookmarksFootprintBytes,
   getSavedFindings,
   importFindingsFromJson,
   MAX_NOTE_LENGTH,
@@ -45,8 +47,11 @@ export function SavedFindingsView() {
   const [findings, setFindings] = useState<SavedFinding[]>([]);
   const [history, setHistory] = useState<VisitedSnapshot[]>([]);
   const [pinnedSites, setPinnedSites] = useState<string[]>([]);
+  const [storageBytes, setStorageBytes] = useState(0);
+  const [storageError, setStorageError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [onlyWithNotes, setOnlyWithNotes] = useState(false);
   const [domainFilter, setDomainFilter] = useState<string>("all");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [query, setQuery] = useState("");
@@ -62,6 +67,7 @@ export function SavedFindingsView() {
       setFindings(getSavedFindings());
       setHistory(getSnapshotHistory());
       setPinnedSites(getPinnedSites());
+      setStorageBytes(getBookmarksFootprintBytes());
     }
     function handleStorage(event: StorageEvent) {
       if (
@@ -99,6 +105,7 @@ export function SavedFindingsView() {
     const q = query.trim().toLowerCase();
     const list = findings.filter((item) => {
       if (filter !== "all" && item.kind !== filter) return false;
+      if (onlyWithNotes && !item.note.trim()) return false;
       if (domainFilter !== "all" && item.url !== domainFilter) return false;
       if (!q) return true;
       return (
@@ -115,7 +122,7 @@ export function SavedFindingsView() {
       );
     }
     return list;
-  }, [findings, filter, domainFilter, sortMode, query]);
+  }, [findings, filter, onlyWithNotes, domainFilter, sortMode, query]);
 
   async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -202,15 +209,26 @@ export function SavedFindingsView() {
         </div>
 
         {section === "findings" && (
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="u-link text-xs text-sienna-deep"
-          >
-            Import JSON findings
-          </button>
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <span className="text-ink-faint tabular-nums">
+              Local notes: {(storageBytes / 1024).toFixed(1)} KB
+            </span>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="u-link text-sienna-deep"
+            >
+              Import JSON findings
+            </button>
+          </div>
         )}
       </div>
+
+      {storageError && (
+        <p role="alert" className="text-xs text-rose">
+          {storageError}
+        </p>
+      )}
 
       {importStatus && (
         <p
@@ -419,6 +437,18 @@ export function SavedFindingsView() {
                   ))}
                 </select>
               )}
+              <button
+                type="button"
+                aria-pressed={onlyWithNotes}
+                onClick={() => setOnlyWithNotes((prev) => !prev)}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  onlyWithNotes
+                    ? "border-sienna bg-sienna-soft/70 text-sienna-deep"
+                    : "border-warmline bg-transparent text-ink-muted hover:text-ink"
+                }`}
+              >
+                Has notes ({findings.filter((f) => f.note.trim().length > 0).length})
+              </button>
               <select
                 aria-label="Sort saved findings"
                 value={sortMode}
@@ -433,7 +463,7 @@ export function SavedFindingsView() {
                 type="button"
                 onClick={() => exportFindings(filtered, "markdown")}
                 disabled={filtered.length === 0}
-                className="u-link text-xs text-sienna-deep disabled:opacity-40"
+                className="u-link text-xs whitespace-nowrap text-sienna-deep disabled:opacity-40"
               >
                 Export Markdown
               </button>
@@ -441,9 +471,25 @@ export function SavedFindingsView() {
                 type="button"
                 onClick={() => exportFindings(filtered, "json")}
                 disabled={filtered.length === 0}
-                className="u-link text-xs text-sienna-deep disabled:opacity-40"
+                className="u-link text-xs whitespace-nowrap text-sienna-deep disabled:opacity-40"
               >
                 Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => exportFindingsBibliography(filtered, "APA")}
+                disabled={filtered.length === 0}
+                className="u-link text-xs whitespace-nowrap text-ink-muted hover:text-ink disabled:opacity-40"
+              >
+                Cite APA
+              </button>
+              <button
+                type="button"
+                onClick={() => exportFindingsBibliography(filtered, "MLA")}
+                disabled={filtered.length === 0}
+                className="u-link text-xs whitespace-nowrap text-ink-muted hover:text-ink disabled:opacity-40"
+              >
+                Cite MLA
               </button>
               {!confirmClear ? (
                 <button
@@ -458,7 +504,8 @@ export function SavedFindingsView() {
                   <button
                     type="button"
                     onClick={() => {
-                      clearAllFindings();
+                      const res = clearAllFindings();
+                      setStorageError(res.ok ? null : res.error ?? null);
                       setConfirmClear(false);
                     }}
                     className="font-medium text-rose hover:underline"
@@ -546,7 +593,10 @@ export function SavedFindingsView() {
                         />
                         <button
                           type="button"
-                          onClick={() => removeFinding(item.id)}
+                          onClick={() => {
+                            const res = removeFinding(item.id);
+                            setStorageError(res.ok ? null : res.error ?? null);
+                          }}
                           className="u-link text-xs text-ink-faint hover:text-rose"
                         >
                           Remove
@@ -566,7 +616,10 @@ export function SavedFindingsView() {
                         type="text"
                         maxLength={MAX_NOTE_LENGTH}
                         value={item.note}
-                        onChange={(e) => updateFindingNote(item.id, e.target.value)}
+                        onChange={(e) => {
+                          const res = updateFindingNote(item.id, e.target.value);
+                          setStorageError(res.ok ? null : res.error ?? null);
+                        }}
                         placeholder="Add a note about what changed or why you saved this…"
                         className="mt-1.5 w-full rounded-lg border border-warmline/80 bg-linen px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-sienna focus:outline-none"
                       />

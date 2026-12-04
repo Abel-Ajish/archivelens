@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { ArchivedPathEntry } from "@/app/api/wayback/paths/route";
+import { describeClientError, fetchApiJson } from "@/lib/wayback/client-fetch";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { formatDate } from "@/lib/wayback/utils";
 
@@ -25,17 +26,10 @@ export function ArchivedPathsPanel({ url }: ArchivedPathsPanelProps) {
 
     async function load() {
       try {
-        const res = await fetch(
+        const data = await fetchApiJson<{ paths: ArchivedPathEntry[] }>(
           `/api/wayback/paths?url=${encodeURIComponent(url)}`,
           { signal: controller.signal },
         );
-        if (controller.signal.aborted) return;
-        if (!res.ok) {
-          setError("Couldn't load archived subpages right now.");
-          setLoading(false);
-          return;
-        }
-        const data = (await res.json()) as { paths: ArchivedPathEntry[] };
         if (!controller.signal.aborted) {
           setPaths(data.paths);
           setLoading(false);
@@ -43,7 +37,12 @@ export function ArchivedPathsPanel({ url }: ArchivedPathsPanelProps) {
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
         if (!controller.signal.aborted) {
-          setError("Couldn't load archived subpages right now.");
+          setError(
+            describeClientError(
+              err,
+              "Couldn't load archived subpages right now.",
+            ).message,
+          );
           setLoading(false);
         }
       }

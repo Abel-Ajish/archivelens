@@ -1,43 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit, classifyUpstreamError, errorJson } from "@/lib/wayback/api-guard";
 import { fetchArchiveOverview } from "@/lib/wayback/server";
 import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const limited = checkRateLimit(request, "summary", {
+    maxRequests: 90,
+    windowMs: 60_000,
+  });
+  if (limited) return limited;
+
   const raw = request.nextUrl.searchParams.get("url") ?? "";
   if (!isValidUrl(raw)) {
-    return NextResponse.json(
-      {
-        error: "invalid",
-        message: "That doesn't look like a valid website address.",
-      },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+    return errorJson(
+      400,
+      "invalid",
+      "That doesn't look like a valid website address.",
+      { retryable: false },
     );
   }
   const url = normalizeUrl(raw);
   try {
     const result = await fetchArchiveOverview(url);
     if (result.status === "empty") {
-      return NextResponse.json(
-        { error: "empty", message: "No archived captures found." },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorJson(404, "empty", "No archived captures found.", {
+        retryable: false,
+      });
     }
     if (result.status === "unreachable") {
-      return NextResponse.json(
-        { error: "unreachable", message: "The archive couldn't be reached." },
-        { status: 502, headers: { "Cache-Control": "no-store" } },
-      );
+      return errorJson(502, "unreachable", "The archive couldn't be reached.", {
+        retryable: true,
+      });
     }
     const { months: _months, ...summary } = result.data;
     return NextResponse.json(summary, {
       headers: { "Cache-Control": "private, max-age=300" },
     });
-  } catch {
-    return NextResponse.json(
-      { error: "unreachable", message: "The archive couldn't be reached." },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+  } catch (err) {
+    return classifyUpstreamError(err, "The archive couldn't be reached.");
   }
 }

@@ -107,6 +107,17 @@ export default function AboutPage() {
           </li>
           <li className="text-sm text-ink-muted">
             <a
+              href="https://webarchive.nationalarchives.gov.uk/eu-exit/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              UK EU Exit Web Archive
+            </a>{" "}
+            — UK government pages preserved at the end of the EU transition period
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
               href="https://eotarchive.org"
               target="_blank"
               rel="noopener noreferrer"

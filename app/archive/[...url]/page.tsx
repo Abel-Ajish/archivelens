@@ -4,6 +4,7 @@ import { TimelineSection } from "@/components/timeline/timeline-section";
 import { PinSiteButton } from "@/components/ui/pin-site-button";
 import { RecentSearchTracker } from "@/components/ui/recent-searches";
 import { SearchForm } from "@/components/ui/search-form";
+import { ShareButton } from "@/components/ui/share-button";
 import { StateBlock } from "@/components/ui/state-block";
 import { isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
@@ -55,7 +56,13 @@ export default async function ArchivePage({ params }: PageProps) {
               <h1 className="font-serif text-4xl tracking-tight text-ink sm:text-5xl">
                 {url}
               </h1>
-              <PinSiteButton url={url} />
+              <div className="flex items-center gap-2">
+                <PinSiteButton url={url} />
+                <ShareButton
+                  variant="compact"
+                  description={`Direct link to the archive history for ${url}.`}
+                />
+              </div>
             </div>
             <div className="w-full max-w-md">
               <SearchForm initialValue={url} compact />

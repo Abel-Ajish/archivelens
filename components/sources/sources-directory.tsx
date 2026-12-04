@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
   ARCHIVE_DIRECTORY,
+  type ArchiveCategory,
   type ArchiveDirectoryEntry,
   type ArchiveIntegration,
   type ArchiveRegion,
@@ -11,6 +12,7 @@ import {
 
 type RegionFilter = "all" | ArchiveRegion;
 type StatusFilter = "all" | "live" | ArchiveIntegration;
+type CategoryFilter = "all" | ArchiveCategory;
 
 const REGION_OPTIONS: { id: RegionFilter; label: string }[] = [
   { id: "all", label: "All regions" },
@@ -19,6 +21,14 @@ const REGION_OPTIONS: { id: RegionFilter; label: string }[] = [
   { id: "North America", label: "North America" },
   { id: "Asia-Pacific", label: "Asia-Pacific" },
   { id: "Middle East, Africa & Latin America", label: "MEA & LatAm" },
+];
+
+const CATEGORY_OPTIONS: ArchiveCategory[] = [
+  "National & Government",
+  "University & Research",
+  "Digital Library & Heritage",
+  "On-Demand & Community",
+  "Compliance & Datasets",
 ];
 
 const INTEGRATION_LABELS: Record<ArchiveIntegration, string> = {
@@ -38,6 +48,8 @@ function getHostname(url: string): string {
 export function SourcesDirectory() {
   const [query, setQuery] = useState("");
   const [region, setRegion] = useState<RegionFilter>("all");
+  const [category, setCategory] = useState<CategoryFilter>("all");
+  const [country, setCountry] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const stats = useMemo(() => {
@@ -47,12 +59,15 @@ export function SourcesDirectory() {
     const previewCount = ARCHIVE_DIRECTORY.filter(
       (e) => e.integration === "live-preview",
     ).length;
-    const countries = new Set(ARCHIVE_DIRECTORY.map((e) => e.country)).size;
+    const countriesList = Array.from(
+      new Set(ARCHIVE_DIRECTORY.map((e) => e.country)),
+    ).sort((a, b) => a.localeCompare(b));
     return {
       total: ARCHIVE_DIRECTORY.length,
       liveCount,
       previewCount,
-      countries,
+      countriesCount: countriesList.length,
+      countriesList,
     };
   }, []);
 
@@ -60,6 +75,8 @@ export function SourcesDirectory() {
     const q = query.trim().toLowerCase();
     return ARCHIVE_DIRECTORY.filter((entry) => {
       if (region !== "all" && entry.region !== region) return false;
+      if (category !== "all" && entry.category !== category) return false;
+      if (country !== "all" && entry.country !== country) return false;
       if (statusFilter === "live" && entry.integration === "external-portal") {
         return false;
       }
@@ -75,16 +92,26 @@ export function SourcesDirectory() {
         entry.name.toLowerCase().includes(q) ||
         entry.institution.toLowerCase().includes(q) ||
         entry.country.toLowerCase().includes(q) ||
+        entry.category.toLowerCase().includes(q) ||
         entry.scope.toLowerCase().includes(q) ||
         entry.description.toLowerCase().includes(q) ||
         entry.websiteUrl.toLowerCase().includes(q)
       );
     });
-  }, [query, region, statusFilter]);
+  }, [query, region, category, country, statusFilter]);
+
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    region !== "all" ||
+    category !== "all" ||
+    country !== "all" ||
+    statusFilter !== "all";
 
   function resetFilters() {
     setQuery("");
     setRegion("all");
+    setCategory("all");
+    setCountry("all");
     setStatusFilter("all");
   }
 
@@ -117,16 +144,16 @@ export function SourcesDirectory() {
         </div>
         <div>
           <dt className="text-xs tracking-wide text-ink-faint uppercase">
-            Jurisdictions
+            Countries &amp; jurisdictions
           </dt>
           <dd className="mt-1 font-serif text-2xl text-ink tabular-nums">
-            {stats.countries}
+            {stats.countriesCount}
           </dd>
         </div>
       </dl>
 
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full max-w-md">
             <label htmlFor="sources-search" className="sr-only">
               Filter archive sources
@@ -141,50 +168,103 @@ export function SourcesDirectory() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="sources-status" className="text-xs text-ink-faint">
-              Access
-            </label>
-            <select
-              id="sources-status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-              className="rounded-lg border border-warmline bg-card px-3 py-2 text-xs text-ink shadow-whisper focus:border-sienna focus:outline-none"
-            >
-              <option value="all">All sources ({stats.total})</option>
-              <option value="live">Queried live in ArchiveLens ({stats.liveCount})</option>
-              <option value="live-preview">Inline replay ({stats.previewCount})</option>
-              <option value="live-index">Live index only</option>
-              <option value="external-portal">External portals</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="sources-category" className="text-xs text-ink-faint">
+                Type
+              </label>
+              <select
+                id="sources-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as CategoryFilter)}
+                className="rounded-lg border border-warmline bg-card px-3 py-2 text-xs text-ink shadow-whisper focus:border-sienna focus:outline-none"
+              >
+                <option value="all">All types</option>
+                {CATEGORY_OPTIONS.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="sources-country" className="text-xs text-ink-faint">
+                Jurisdiction
+              </label>
+              <select
+                id="sources-country"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="max-w-[11rem] rounded-lg border border-warmline bg-card px-3 py-2 text-xs text-ink shadow-whisper focus:border-sienna focus:outline-none"
+              >
+                <option value="all">All ({stats.countriesCount})</option>
+                {stats.countriesList.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="sources-status" className="text-xs text-ink-faint">
+                Access
+              </label>
+              <select
+                id="sources-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                className="rounded-lg border border-warmline bg-card px-3 py-2 text-xs text-ink shadow-whisper focus:border-sienna focus:outline-none"
+              >
+                <option value="all">All sources ({stats.total})</option>
+                <option value="live">Queried live in ArchiveLens ({stats.liveCount})</option>
+                <option value="live-preview">Inline replay ({stats.previewCount})</option>
+                <option value="live-index">Live index only</option>
+                <option value="external-portal">External portals</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        <div
-          className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-warmline bg-parchment p-1"
-          role="group"
-          aria-label="Filter by region"
-        >
-          {REGION_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              aria-pressed={region === opt.id}
-              onClick={() => setRegion(opt.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                region === opt.id
-                  ? "bg-card text-ink shadow-whisper"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-warmline bg-parchment p-1"
+            role="group"
+            aria-label="Filter by region"
+          >
+            {REGION_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={region === opt.id}
+                onClick={() => setRegion(opt.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  region === opt.id
+                    ? "bg-card text-ink shadow-whisper"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-        <p className="text-xs text-ink-faint tabular-nums">
-          Showing {filtered.length} of {stats.total} web archiving initiatives
-        </p>
+          <div className="flex items-center gap-3 text-xs text-ink-faint tabular-nums">
+            <span>
+              Showing {filtered.length} of {stats.total} archive sites
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="u-link text-sienna-deep"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -193,7 +273,7 @@ export function SourcesDirectory() {
             No web archives matched that filter.
           </p>
           <p className="mt-2 text-sm text-ink-muted">
-            Try clearing your search term or selecting all regions.
+            Try clearing your search term or selecting all regions and types.
           </p>
           <button
             type="button"
@@ -238,7 +318,7 @@ export function SourcesDirectory() {
                   </div>
 
                   <p className="text-xs text-ink-faint">
-                    {entry.institution} · {entry.country}
+                    {entry.institution} · {entry.country} · {entry.category}
                     {entry.founded ? (
                       <span className="tabular-nums"> · Est. {entry.founded}</span>
                     ) : null}

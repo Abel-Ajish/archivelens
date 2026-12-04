@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArchiveSummary, Capture } from "@/lib/wayback/types";
+import { describeClientError, fetchApiJson } from "@/lib/wayback/client-fetch";
 import { BookmarkButton } from "@/components/ui/bookmark-button";
 import { Button } from "@/components/ui/button";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
@@ -30,7 +31,7 @@ interface TimelineSectionProps {
 
 type Status =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; errorKind: "invalid" | "unreachable"; message: string }
   | { kind: "empty" }
   | { kind: "ready"; summary: ArchiveSummary; years: YearDensity[] };
 
@@ -77,6 +78,7 @@ export function TimelineSection({
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [mimeFilter, setMimeFilter] = useState<MimeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [captureSearch, setCaptureSearch] = useState("");
   const [timelineView, setTimelineView] = useState<TimelineViewMode>("rail");
   const [compareQueue, setCompareQueue] = useState<Capture[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
@@ -97,38 +99,22 @@ export function TimelineSection({
     setProviderFilter("all");
     setMimeFilter("all");
     setStatusFilter("all");
+    setCaptureSearch("");
     setCompareQueue([]);
 
     async function load() {
       try {
-        const [summaryRes, timelineRes] = await Promise.all([
-          fetch(`/api/wayback/summary?url=${encodeURIComponent(url)}`, {
-            signal: controller.signal,
-          }),
-          fetch(`/api/wayback/timeline?url=${encodeURIComponent(url)}`, {
-            signal: controller.signal,
-          }),
+        const [summary, timeline] = await Promise.all([
+          fetchApiJson<ArchiveSummary>(
+            `/api/wayback/summary?url=${encodeURIComponent(url)}`,
+            { signal: controller.signal },
+          ),
+          fetchApiJson<{ months: string[] }>(
+            `/api/wayback/timeline?url=${encodeURIComponent(url)}`,
+            { signal: controller.signal },
+          ),
         ]);
         if (controller.signal.aborted) return;
-
-        if (summaryRes.status === 400 || timelineRes.status === 400) {
-          setStatus({
-            kind: "error",
-            message: "That doesn't look like a valid website address.",
-          });
-          return;
-        }
-        if (summaryRes.status === 404 || timelineRes.status === 404) {
-          setStatus({ kind: "empty" });
-          return;
-        }
-        if (!summaryRes.ok || !timelineRes.ok) {
-          setStatus({ kind: "error", message: "unreachable" });
-          return;
-        }
-
-        const summary = (await summaryRes.json()) as ArchiveSummary;
-        const timeline = (await timelineRes.json()) as { months: string[] };
 
         const byYear = new Map<number, string[]>();
         for (const month of timeline.months) {
@@ -145,7 +131,25 @@ export function TimelineSection({
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         if (!controller.signal.aborted) {
-          setStatus({ kind: "error", message: "unreachable" });
+          const info = describeClientError(
+            error,
+            "The archive couldn't be reached.",
+          );
+          if (info.kind === "empty") {
+            setStatus({ kind: "empty" });
+          } else if (info.kind === "invalid") {
+            setStatus({
+              kind: "error",
+              errorKind: "invalid",
+              message: info.message,
+            });
+          } else {
+            setStatus({
+              kind: "error",
+              errorKind: "unreachable",
+              message: info.message,
+            });
+          }
         }
       }
     }
@@ -167,48 +171,44 @@ export function TimelineSection({
       setCapturesError(null);
       setSelectedMonth(month);
       setProviderFilter("all");
+      setCaptureSearch("");
       try {
-        const res = await fetch(
+        const data = await fetchApiJson<{ captures: Capture[] }>(
           `/api/wayback/captures?url=${encodeURIComponent(url)}&from=${month}&to=${month}`,
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
 
-        if (res.ok) {
-          const data = (await res.json()) as { captures: Capture[] };
-          setCaptures(data.captures);
-          if (data.captures.length > 0) {
-            let chosen: Capture;
-            if (targetSelection === "last") {
-              chosen = data.captures[data.captures.length - 1];
-            } else if (
-              typeof targetSelection === "string" &&
-              targetSelection !== "first"
-            ) {
-              chosen =
-                data.captures.find((c) => c.timestamp === targetSelection) ??
-                data.captures[0];
-            } else {
-              chosen = data.captures[0];
-            }
-            setSelectedCapture(chosen);
-            onCaptureSelect?.(chosen);
+        setCaptures(data.captures);
+        if (data.captures.length > 0) {
+          let chosen: Capture;
+          if (targetSelection === "last") {
+            chosen = data.captures[data.captures.length - 1];
+          } else if (
+            typeof targetSelection === "string" &&
+            targetSelection !== "first"
+          ) {
+            chosen =
+              data.captures.find((c) => c.timestamp === targetSelection) ??
+              data.captures[0];
           } else {
-            shouldScrollToCapturesRef.current = false;
-            setSelectedCapture(null);
+            chosen = data.captures[0];
           }
+          setSelectedCapture(chosen);
+          onCaptureSelect?.(chosen);
         } else {
           shouldScrollToCapturesRef.current = false;
-          setCaptures([]);
           setSelectedCapture(null);
-          setCapturesError("Couldn't load captures for this period.");
         }
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         shouldScrollToCapturesRef.current = false;
         setCaptures([]);
         setSelectedCapture(null);
-        setCapturesError("Couldn't load captures for this period.");
+        setCapturesError(
+          describeClientError(error, "Couldn't load captures for this period.")
+            .message,
+        );
       } finally {
         if (!controller.signal.aborted) {
           setCapturesLoading(false);
@@ -223,6 +223,7 @@ export function TimelineSection({
   }, [captures]);
 
   const filteredCaptures = useMemo(() => {
+    const q = captureSearch.trim().toLowerCase();
     const list = captures.filter((c) => {
       if (providerFilter !== "all" && c.provider !== providerFilter) {
         return false;
@@ -246,10 +247,32 @@ export function TimelineSection({
       ) {
         return false;
       }
+      if (q) {
+        const providerName =
+          providers.find((p) => p.id === c.provider)?.name.toLowerCase() ??
+          c.provider.toLowerCase();
+        const dayStr = formatDate(c.timestamp).toLowerCase();
+        if (
+          !c.timestamp.includes(q) &&
+          !dayStr.includes(q) &&
+          !c.mimetype.toLowerCase().includes(q) &&
+          !c.statuscode.includes(q) &&
+          !providerName.includes(q)
+        ) {
+          return false;
+        }
+      }
       return true;
     });
     return sortOrder === "desc" ? [...list].reverse() : list;
-  }, [captures, providerFilter, mimeFilter, statusFilter, sortOrder]);
+  }, [
+    captures,
+    providerFilter,
+    mimeFilter,
+    statusFilter,
+    captureSearch,
+    sortOrder,
+  ]);
 
   const decades = useMemo(() => {
     if (status.kind !== "ready") return [];
@@ -563,13 +586,13 @@ export function TimelineSection({
   }
 
   if (status.kind === "error") {
-    const invalid = status.message !== "unreachable";
+    const invalid = status.errorKind === "invalid";
     return (
       <StateBlock
         title={
           invalid
             ? "That doesn't look like a valid website address."
-            : "The archive couldn't be reached."
+            : status.message
         }
         actionLabel={invalid ? "Try again" : "Retry"}
         actionHref={invalid ? "/" : undefined}
@@ -798,6 +821,12 @@ export function TimelineSection({
               Compare eras (C) →
             </Link>
           )}
+          <Link
+            href={`/coverage/${url}`}
+            className="u-link mr-2 text-xs whitespace-nowrap text-ink-muted hover:text-ink"
+          >
+            Coverage &amp; live check (V) →
+          </Link>
           {summary.firstCapture && (
             <button
               type="button"
@@ -1118,6 +1147,20 @@ export function TimelineSection({
                   </select>
                 </div>
               )}
+
+              <div className="ml-auto flex items-center gap-1.5">
+                <label htmlFor="capture-filter" className="sr-only">
+                  Filter captures in month
+                </label>
+                <input
+                  id="capture-filter"
+                  type="search"
+                  value={captureSearch}
+                  onChange={(e) => setCaptureSearch(e.target.value)}
+                  placeholder="Filter date, source, code…"
+                  className="w-44 rounded border border-warmline bg-linen px-2.5 py-1 text-xs text-ink placeholder:text-ink-faint focus:border-sienna focus:outline-none"
+                />
+              </div>
             </div>
           )}
 
