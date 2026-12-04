@@ -26,11 +26,11 @@ export const metadata: Metadata = {
     template: "%s · ArchiveLens",
   },
   description:
-    "Explore, revisit, and compare historical versions of websites preserved by the Internet Archive.",
+    "Explore, revisit, and compare historical versions of websites preserved across global web archives.",
   openGraph: {
     title: "ArchiveLens — See the web through time",
     description:
-      "Explore, revisit, and compare historical versions of websites preserved by the Internet Archive.",
+      "Explore, revisit, and compare historical versions of websites preserved across global web archives.",
     type: "website",
   },
 };

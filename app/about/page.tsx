@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ARCHIVE_DIRECTORY } from "@/lib/wayback/directory";
 
 export const metadata: Metadata = { title: "About" };
 
 const FLOW = [
   { label: "Website URL", detail: "You enter an address" },
-  { label: "Internet Archive", detail: "Captures are looked up" },
+  { label: "Global Web Archives", detail: "Captures are looked up" },
   { label: "Historical captures", detail: "Timestamps are parsed" },
   { label: "ArchiveLens", detail: "History is visualised" },
   { label: "Visual exploration", detail: "Browse and compare" },
@@ -22,23 +24,18 @@ export default function AboutPage() {
 
       <p className="mt-8 text-lg leading-relaxed text-ink-muted">
         ArchiveLens is a visual interface for exploring historical versions of
-        websites preserved by the{" "}
-        <a
-          href="https://archive.org"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="u-link text-ink"
-        >
-          Internet Archive
-        </a>
+        websites preserved across{" "}
+        <Link href="/sources" className="u-link text-ink">
+          global web archives
+        </Link>
         .
       </p>
 
       <p className="mt-6 leading-relaxed text-ink-muted">
-        The Wayback Machine has captured hundreds of billions of web pages
-        since 1996. ArchiveLens turns that raw history into something calm and
-        editorial — a timeline you can read, snapshots you can revisit, and
-        versions you can place side by side.
+        Public libraries and independent archiving initiatives have captured
+        hundreds of billions of web pages since 1996. ArchiveLens turns that raw
+        history into something calm and editorial — a timeline you can read,
+        snapshots you can revisit, and versions you can place side by side.
       </p>
 
       <section className="mt-16" aria-labelledby="how-it-works">
@@ -99,6 +96,83 @@ export default function AboutPage() {
           </li>
           <li className="text-sm text-ink-muted">
             <a
+              href="https://webarchive.nationalarchives.gov.uk"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              UK Government Web Archive
+            </a>{" "}
+            — The National Archives UK collection of public-sector websites
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://eotarchive.org"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              End of Term Web Archive
+            </a>{" "}
+            — US federal websites archived across presidential transitions
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://webarchive.library.unt.edu"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              UNT CyberCemetery &amp; Federal Web Archive
+            </a>{" "}
+            — defunct US federal commissions and public-sector archives
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://veebiarhiiv.digar.ee"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              Estonian Web Archive (DIGAR)
+            </a>{" "}
+            — preserved web heritage from the National Library of Estonia
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://www.webarchive.org.uk"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              UK Web Archive
+            </a>{" "}
+            — British Library index of archived UK domains
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://natlib.govt.nz/collections/a-z/web-archive"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              National Library of New Zealand
+            </a>{" "}
+            — selective and whole-of-domain Pacific web preservation
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
+              href="https://webarchiv.onb.ac.at"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link text-ink"
+            >
+              Austrian Web Archive
+            </a>{" "}
+            — Austrian National Library (ÖNB) web archive
+          </li>
+          <li className="text-sm text-ink-muted">
+            <a
               href="https://commoncrawl.org"
               target="_blank"
               rel="noopener noreferrer"
@@ -106,27 +180,27 @@ export default function AboutPage() {
             >
               Common Crawl
             </a>{" "}
-            — a corpus of web crawl data
+            — an open corpus of global web crawl metadata
           </li>
           <li className="text-sm text-ink-muted">
             <a
-              href="https://vefsafn.is"
+              href="https://www.webcitation.org"
               target="_blank"
               rel="noopener noreferrer"
               className="u-link text-ink"
             >
-              Icelandic Web Archive
-            </a>
-          </li>
-          <li className="text-sm text-ink-muted">
-            Plus 90+ national web archives worldwide — UK, Stanford, Australia,
-            New Zealand, Croatia, Czech Republic, Estonia, Japan, Bibliotheca
-            Alexandrina, Archive-It, and many more.
+              WebCite
+            </a>{" "}
+            — historical academic and citation snapshots
           </li>
         </ul>
-        <p className="mt-4 text-sm leading-relaxed text-ink-muted">
-          ArchiveLens does not host any snapshots itself — it fetches capture
-          metadata and links to the archived copies served by these archives.
+        <p className="mt-5 text-sm leading-relaxed text-ink-muted">
+          ArchiveLens does not host any snapshots itself — it queries capture
+          indexes and links to the archived copies served by these archives.{" "}
+          <Link href="/sources" className="u-link text-sienna-deep">
+            Browse the full directory of {ARCHIVE_DIRECTORY.length} global web
+            archives →
+          </Link>
         </p>
       </section>
     </div>

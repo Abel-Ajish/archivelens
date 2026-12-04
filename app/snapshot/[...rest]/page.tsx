@@ -80,7 +80,7 @@ export default async function SnapshotPage({
           actionLabel="Choose another capture"
           actionHref={`/archive/${url}`}
         >
-          The Internet Archive doesn&apos;t have a capture at this exact
+          The selected web archive doesn&apos;t have a capture at this exact
           moment.
         </StateBlock>
       </div>

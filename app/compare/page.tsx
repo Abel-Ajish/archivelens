@@ -11,11 +11,13 @@ interface PageProps {
     a?: string;
     b?: string;
     provider?: string;
+    pa?: string;
+    pb?: string;
   }>;
 }
 
 export default async function ComparePage({ searchParams }: PageProps) {
-  const { url, a, b, provider } = await searchParams;
+  const { url, a, b, provider, pa, pb } = await searchParams;
   const rawTarget = url ?? "apple.com";
   const valid = isValidUrl(rawTarget);
   const target = valid ? normalizeUrl(rawTarget) : rawTarget;
@@ -37,7 +39,8 @@ export default async function ComparePage({ searchParams }: PageProps) {
           url={target}
           initialYearA={a}
           initialYearB={b}
-          initialProvider={provider}
+          initialProviderA={pa ?? provider}
+          initialProviderB={pb ?? provider}
         />
       ) : (
         <StateBlock

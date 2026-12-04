@@ -17,7 +17,7 @@ export const arquivoProvider: ArchiveProvider = {
     const res = await fetch(
       `https://arquivo.pt/wayback/cdx?${params.toString()}`,
       {
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(15000),
         headers: { Accept: "application/json" },
       },
     );

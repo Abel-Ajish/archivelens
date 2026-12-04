@@ -3,6 +3,13 @@ import { cached, CACHE_TTL } from "@/lib/wayback/cache";
 import { readResponseTextBounded } from "@/lib/wayback/http";
 import { arquivoProvider } from "@/lib/wayback/providers/arquivo";
 import { commonCrawlProvider } from "@/lib/wayback/providers/commoncrawl";
+import { ukgwaProvider } from "@/lib/wayback/providers/ukgwa";
+import { eotProvider, untProvider } from "@/lib/wayback/providers/unt";
+import {
+  estonianArchive,
+  nlnz,
+  ukWebArchive,
+} from "@/lib/wayback/providers/national";
 import { isValidTimestamp, isValidUrl, normalizeUrl } from "@/lib/wayback/utils";
 
 export const dynamic = "force-dynamic";
@@ -106,8 +113,17 @@ export async function GET(request: NextRequest) {
           // Fall through to secondary archive indexes
         }
 
-        // Secondary fallback: Arquivo.pt & Common Crawl wildcard prefix queries
-        for (const fallback of [arquivoProvider, commonCrawlProvider]) {
+        // Secondary fallbacks across live national and crawl indexes
+        for (const fallback of [
+          arquivoProvider,
+          ukgwaProvider,
+          eotProvider,
+          untProvider,
+          estonianArchive,
+          ukWebArchive,
+          nlnz,
+          commonCrawlProvider,
+        ]) {
           try {
             const captures = await fallback.fetchCaptures(`${host}/*`, {
               limit: 140,

@@ -284,14 +284,14 @@ export function SnapshotViewer({ url, timestamp, provider }: SnapshotViewerProps
         )}
         <Button
           variant="secondary"
-          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&b=${neighbors.next?.timestamp ?? ""}&provider=${currentProvider.id}`}
+          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&b=${neighbors.next?.timestamp ?? ""}&pa=${encodeURIComponent(currentProvider.id)}&pb=${encodeURIComponent(neighbors.next?.provider ?? currentProvider.id)}&provider=${encodeURIComponent(currentProvider.id)}`}
           disabled={!neighbors.next}
         >
           Compare next
         </Button>
         <Button
           variant="secondary"
-          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&provider=${currentProvider.id}`}
+          href={`/compare?url=${encodeURIComponent(url)}&a=${timestamp}&pa=${encodeURIComponent(currentProvider.id)}&provider=${encodeURIComponent(currentProvider.id)}`}
         >
           Compare with latest
         </Button>
@@ -477,17 +477,29 @@ export function SnapshotViewer({ url, timestamp, provider }: SnapshotViewerProps
               Embedded preview isn&apos;t available for {currentProvider.name}.
             </p>
             <p className="max-w-md text-sm text-ink-muted">
-              This archive indexes capture timestamps without serving an
-              embeddable snapshot page.
+              This archive either blocks embedded framing or indexes metadata
+              without inline playback.
             </p>
-            <a
-              href={`https://web.archive.org/web/${timestamp}/${url}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="u-link text-sm text-sienna-deep"
-            >
-              Check Internet Archive for this timestamp ↗
-            </a>
+            <div className="flex flex-wrap items-center justify-center gap-5">
+              {currentProvider.id !== "commoncrawl" && (
+                <a
+                  href={snapshotUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="u-link text-sm font-medium text-sienna-deep"
+                >
+                  Open in {currentProvider.name} ↗
+                </a>
+              )}
+              <a
+                href={`https://web.archive.org/web/${timestamp}/${url}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="u-link text-sm text-sienna-deep"
+              >
+                Check Internet Archive for this timestamp ↗
+              </a>
+            </div>
           </div>
         </div>
       ) : viewerTab === "visual" ? (

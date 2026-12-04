@@ -7,19 +7,26 @@ interface NationalArchiveConfig {
   name: string;
   cdxBase: string;
   replayBase?: string;
+  supportsPreview?: boolean;
+  replayModifier?: string;
   timeoutMs?: number;
 }
 
 function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
-  const timeout = config.timeoutMs ?? 2000;
+  const timeout = config.timeoutMs ?? 4500;
+  const modifier = config.replayModifier ?? "";
   return {
     id: config.id,
     name: config.name,
-    supportsPreview: Boolean(config.replayBase),
-    replayUrl: (timestamp, url) =>
-      config.replayBase
-        ? `${config.replayBase}${timestamp}/${url}`
-        : `https://example.com/`,
+    supportsPreview: config.supportsPreview ?? Boolean(config.replayBase),
+    replayUrl: (timestamp, url) => {
+      if (!config.replayBase) return "https://example.com/";
+      const target =
+        url.startsWith("http://") || url.startsWith("https://")
+          ? url
+          : `https://${url}`;
+      return `${config.replayBase}${timestamp}${modifier}/${target}`;
+    },
     async fetchCaptures(url, opts = {}) {
       const params = new URLSearchParams({ url, output: "json" });
       if (opts.from) params.set("from", opts.from);
@@ -75,8 +82,10 @@ function createCdxProvider(config: NationalArchiveConfig): ArchiveProvider {
 export const ukWebArchive = createCdxProvider({
   id: "ukwa",
   name: "UK Web Archive",
-  cdxBase: "https://www.webarchive.org.uk/ukwa/cdx",
-  replayBase: "https://www.webarchive.org.uk/ukwa/",
+  cdxBase: "https://www.webarchive.org.uk/wayback/en/archive/cdx",
+  replayBase: "https://www.webarchive.org.uk/wayback/en/archive/",
+  supportsPreview: false,
+  timeoutMs: 5000,
 });
 
 export const stanfordArchive = createCdxProvider({
@@ -96,8 +105,10 @@ export const nlaAustralia = createCdxProvider({
 export const nlnz = createCdxProvider({
   id: "nlnz",
   name: "National Library of New Zealand",
-  cdxBase: "https://webarchive.natlib.govt.nz/cdx",
-  replayBase: "https://webarchive.natlib.govt.nz/wayback/",
+  cdxBase: "https://ndhadeliver.natlib.govt.nz/webarchive/cdx",
+  replayBase: "https://ndhadeliver.natlib.govt.nz/webarchive/",
+  supportsPreview: false,
+  timeoutMs: 5000,
 });
 
 export const croatianArchive = createCdxProvider({
@@ -115,7 +126,11 @@ export const czechArchive = createCdxProvider({
 export const estonianArchive = createCdxProvider({
   id: "estonia",
   name: "Estonian Web Archive",
-  cdxBase: "https://veebiarhiiv.digar.ee/cdx",
+  cdxBase: "https://veebiarhiiv.digar.ee/a/cdx",
+  replayBase: "https://veebiarhiiv.digar.ee/a/",
+  replayModifier: "id_",
+  supportsPreview: true,
+  timeoutMs: 5000,
 });
 
 export const japaneseWarp = createCdxProvider({
@@ -199,7 +214,10 @@ export const swissArchive = createCdxProvider({
 export const austrianArchive = createCdxProvider({
   id: "austria",
   name: "Austrian Web Archive",
-  cdxBase: "https://webarchive.at/cdx",
+  cdxBase: "https://webarchiv.onb.ac.at/web/cdx",
+  replayBase: "https://webarchiv.onb.ac.at/web/",
+  supportsPreview: false,
+  timeoutMs: 5000,
 });
 
 export const irishArchive = createCdxProvider({

@@ -17,6 +17,9 @@ export function Footer() {
             <Link href="/saved" className="u-link hover:text-ink">
               Saved findings
             </Link>
+            <Link href="/sources" className="u-link hover:text-ink">
+              Sources
+            </Link>
             <Link href="/about" className="u-link hover:text-ink">
               About
             </Link>
@@ -24,15 +27,10 @@ export function Footer() {
           </nav>
         </div>
         <p className="text-sm text-ink-muted">
-          Archived content provided by the{" "}
-          <a
-            href="https://archive.org"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="u-link text-ink"
-          >
-            Internet Archive
-          </a>
+          Archived content provided by{" "}
+          <Link href="/sources" className="u-link text-ink">
+            various sources
+          </Link>
           .
         </p>
       </div>

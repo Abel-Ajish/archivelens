@@ -589,7 +589,7 @@ export function TimelineSection({
         actionLabel="Search another website"
         actionHref="/"
       >
-        The Internet Archive doesn&apos;t appear to have a snapshot for this
+        No connected web archive appears to have a snapshot for this
         address.
       </StateBlock>
     );
@@ -916,7 +916,7 @@ export function TimelineSection({
           <div className="flex items-center gap-3">
             {compareQueue.length === 2 && (
               <Button
-                href={`/compare?url=${encodeURIComponent(url)}&a=${compareQueue[0].timestamp}&b=${compareQueue[1].timestamp}&provider=${encodeURIComponent(compareQueue[0].provider)}`}
+                href={`/compare?url=${encodeURIComponent(url)}&a=${compareQueue[0].timestamp}&b=${compareQueue[1].timestamp}&pa=${encodeURIComponent(compareQueue[0].provider)}&pb=${encodeURIComponent(compareQueue[1].provider)}&provider=${encodeURIComponent(compareQueue[0].provider)}`}
               >
                 Compare side by side →
               </Button>

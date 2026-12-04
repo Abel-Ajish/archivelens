@@ -20,7 +20,7 @@ export default function HomePage() {
         </h1>
         <p className="mt-8 max-w-xl text-lg leading-relaxed text-ink-muted">
           Explore, revisit, and compare historical versions of websites
-          preserved by the Internet Archive.
+          preserved across global web archives.
         </p>
 
         <div className="mt-10">
@@ -58,7 +58,7 @@ export default function HomePage() {
           <div>
             <p className="font-serif text-xl text-ink">Explore</p>
             <p className="mt-3 text-sm leading-relaxed text-ink-muted">
-              Search the Internet Archive for any website and see its full
+              Search global web archives for any website and see its full
               capture history at a glance.
             </p>
           </div>
@@ -66,7 +66,7 @@ export default function HomePage() {
             <p className="font-serif text-xl text-ink">Revisit</p>
             <p className="mt-3 text-sm leading-relaxed text-ink-muted">
               Open preserved snapshots exactly as they appeared — through the
-              Internet Archive&apos;s own archived copies.
+              preserving archives&apos; own archived copies.
             </p>
           </div>
           <div>

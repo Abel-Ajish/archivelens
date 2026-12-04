@@ -16,7 +16,7 @@ export const commonCrawlProvider: ArchiveProvider = {
       async () => {
         const res = await fetch(
           "https://index.commoncrawl.org/collinfo.json",
-          { signal: AbortSignal.timeout(15000) },
+          { signal: AbortSignal.timeout(10000) },
         );
         if (!res.ok) throw new Error("Common Crawl collinfo error");
         const collText = await readResponseTextBounded(res, 1_000_000, {
@@ -41,7 +41,7 @@ export const commonCrawlProvider: ArchiveProvider = {
     const res = await fetch(
       `https://index.commoncrawl.org/${encodeURIComponent(latest)}-index?${params.toString()}`,
       {
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(5500),
         headers: { Accept: "application/json" },
       },
     );

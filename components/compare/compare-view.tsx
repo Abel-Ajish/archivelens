@@ -26,7 +26,12 @@ interface CompareViewProps {
   url: string;
   initialYearA?: string;
   initialYearB?: string;
-  initialProvider?: string;
+  initialProviderA?: string;
+  initialProviderB?: string;
+}
+
+function captureKey(capture: Capture): string {
+  return `${capture.provider}:${capture.timestamp}`;
 }
 
 function resolveParamYear(
@@ -48,17 +53,70 @@ function pickCapture(
   captures: Capture[],
   rawParam: string | undefined,
   preferLast: boolean,
+  preferredProvider?: string,
 ): Capture | null {
   if (captures.length === 0) return null;
   if (rawParam && /^\d{14}$/.test(rawParam)) {
+    if (preferredProvider) {
+      const exactWithProvider = captures.find(
+        (c) => c.timestamp === rawParam && c.provider === preferredProvider,
+      );
+      if (exactWithProvider) return exactWithProvider;
+    }
     const exact = captures.find((c) => c.timestamp === rawParam);
     if (exact) return exact;
-    const sameMonth = captures.find(
+
+    const sameMonth = captures.filter(
       (c) => c.timestamp.slice(0, 6) === rawParam.slice(0, 6),
     );
-    if (sameMonth) return sameMonth;
+    if (sameMonth.length > 0) {
+      if (preferredProvider) {
+        const matchProv = sameMonth.find((c) => c.provider === preferredProvider);
+        if (matchProv) return matchProv;
+      }
+      const previewable = sameMonth.find((c) => getProvider(c.provider).supportsPreview);
+      return previewable ?? sameMonth[0];
+    }
   }
-  return preferLast ? captures[captures.length - 1] : captures[0];
+
+  let pool = captures;
+  if (preferredProvider) {
+    const providerPool = captures.filter((c) => c.provider === preferredProvider);
+    if (providerPool.length > 0) {
+      pool = providerPool;
+    }
+  } else {
+    const previewPool = captures.filter((c) => getProvider(c.provider).supportsPreview);
+    if (previewPool.length > 0) {
+      pool = previewPool;
+    }
+  }
+
+  return preferLast ? pool[pool.length - 1] : pool[0];
+}
+
+function sampleCapturesForSelect(
+  captures: Capture[],
+  active: Capture | null,
+  maxOptions = 60,
+): Capture[] {
+  if (captures.length <= maxOptions) return captures;
+  const selectedKeys = new Set<string>();
+  const sampled: Capture[] = [];
+  const step = (captures.length - 1) / (maxOptions - 1);
+  for (let i = 0; i < maxOptions; i++) {
+    const item = captures[Math.round(i * step)];
+    const key = captureKey(item);
+    if (!selectedKeys.has(key)) {
+      selectedKeys.add(key);
+      sampled.push(item);
+    }
+  }
+  if (active && !selectedKeys.has(captureKey(active))) {
+    sampled.push(active);
+    sampled.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }
+  return sampled;
 }
 
 function formatTimeSpan(tsA?: string, tsB?: string): string | null {
@@ -88,13 +146,18 @@ export function CompareView({
   url,
   initialYearA,
   initialYearB,
-  initialProvider,
+  initialProviderA,
+  initialProviderB,
 }: CompareViewProps) {
   const [summary, setSummary] = useState<ArchiveSummary | null>(null);
   const [capturesA, setCapturesA] = useState<Capture[]>([]);
   const [capturesB, setCapturesB] = useState<Capture[]>([]);
   const [captureA, setCaptureA] = useState<Capture | null>(null);
   const [captureB, setCaptureB] = useState<Capture | null>(null);
+  const [sourceFilterA, setSourceFilterA] = useState<string>("all");
+  const [sourceFilterB, setSourceFilterB] = useState<string>("all");
+  const [expandYearA, setExpandYearA] = useState(false);
+  const [expandYearB, setExpandYearB] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [capturesLoading, setCapturesLoading] = useState(false);
   const [error, setError] = useState<"invalid" | "empty" | "unreachable" | null>(
@@ -105,7 +168,10 @@ export function CompareView({
   const [mode, setMode] = useState<CompareMode>("split");
   const [tallFrame, setTallFrame] = useState(false);
   const [dividerPos, setDividerPos] = useState(50);
+  const [isDragging, setIsDragging] = useState(false);
   const [overlayOpacity, setOverlayOpacity] = useState(50);
+  const [frameKeyA, setFrameKeyA] = useState(0);
+  const [frameKeyB, setFrameKeyB] = useState(0);
   const [domainInput, setDomainInput] = useState(url);
   const [domainError, setDomainError] = useState<string | null>(null);
 
@@ -125,12 +191,34 @@ export function CompareView({
     setDomainError(null);
   }, [url]);
 
+  useEffect(() => {
+    setExpandYearA(false);
+    setExpandYearB(false);
+    setSourceFilterA("all");
+    setSourceFilterB("all");
+  }, [url, initialYearA, initialYearB]);
+
   const years = useMemo(() => summary?.years ?? [], [summary]);
   const yearA = resolveParamYear(initialYearA, years, years[0]);
   const yearB = resolveParamYear(
     initialYearB,
     years,
     years.length > 1 ? years[years.length - 1] : years[0],
+  );
+
+  const isMonthScopedA = Boolean(
+    !expandYearA &&
+      yearA &&
+      initialYearA &&
+      /^\d{14}$/.test(initialYearA) &&
+      initialYearA.startsWith(yearA),
+  );
+  const isMonthScopedB = Boolean(
+    !expandYearB &&
+      yearB &&
+      initialYearB &&
+      /^\d{14}$/.test(initialYearB) &&
+      initialYearB.startsWith(yearB),
   );
 
   useEffect(() => {
@@ -199,18 +287,8 @@ export function CompareView({
 
     async function loadPair() {
       try {
-        const rangeA =
-          initialYearA &&
-          /^\d{14}$/.test(initialYearA) &&
-          initialYearA.startsWith(yearA!)
-            ? initialYearA.slice(0, 6)
-            : yearA!;
-        const rangeB =
-          initialYearB &&
-          /^\d{14}$/.test(initialYearB) &&
-          initialYearB.startsWith(yearB!)
-            ? initialYearB.slice(0, 6)
-            : yearB!;
+        const rangeA = isMonthScopedA ? initialYearA!.slice(0, 6) : yearA!;
+        const rangeB = isMonthScopedB ? initialYearB!.slice(0, 6) : yearB!;
 
         const [resA, resB] = await Promise.all([
           fetch(
@@ -241,9 +319,16 @@ export function CompareView({
           const sameRange = rangeA === rangeB;
           setCapturesA(dataA.captures);
           setCapturesB(dataB.captures);
-          setCaptureA(pickCapture(dataA.captures, initialYearA, false));
+          setCaptureA(
+            pickCapture(dataA.captures, initialYearA, false, initialProviderA),
+          );
           setCaptureB(
-            pickCapture(dataB.captures, initialYearB, sameRange && !initialYearB),
+            pickCapture(
+              dataB.captures,
+              initialYearB,
+              sameRange && !initialYearB,
+              initialProviderB,
+            ),
           );
           setCapturesLoading(false);
         }
@@ -260,22 +345,61 @@ export function CompareView({
     return () => {
       controller.abort();
     };
-  }, [url, summary, yearA, yearB, initialYearA, initialYearB, reloadKey]);
+  }, [
+    url,
+    summary,
+    yearA,
+    yearB,
+    initialYearA,
+    initialYearB,
+    initialProviderA,
+    initialProviderB,
+    isMonthScopedA,
+    isMonthScopedB,
+    reloadKey,
+  ]);
 
-  // Reset cached diff inspections whenever capture timestamps change
+  const sourcesA = useMemo(
+    () => [...new Set(capturesA.map((c) => c.provider))],
+    [capturesA],
+  );
+  const sourcesB = useMemo(
+    () => [...new Set(capturesB.map((c) => c.provider))],
+    [capturesB],
+  );
+
+  const visibleCapturesA = useMemo(() => {
+    const base =
+      sourceFilterA === "all"
+        ? capturesA
+        : capturesA.filter((c) => c.provider === sourceFilterA);
+    return sampleCapturesForSelect(base, captureA);
+  }, [capturesA, sourceFilterA, captureA]);
+
+  const visibleCapturesB = useMemo(() => {
+    const base =
+      sourceFilterB === "all"
+        ? capturesB
+        : capturesB.filter((c) => c.provider === sourceFilterB);
+    return sampleCapturesForSelect(base, captureB);
+  }, [capturesB, sourceFilterB, captureB]);
+
+  // Reset cached diff inspections whenever captures change
   useEffect(() => {
     setInspectA(null);
     setInspectB(null);
     setDiffError(null);
-  }, [captureA?.timestamp, captureB?.timestamp, url]);
+  }, [captureA?.timestamp, captureA?.provider, captureB?.timestamp, captureB?.provider, url]);
 
   // Load text inspections when Text diff tab is active
   useEffect(() => {
     if (mode !== "diff" || !captureA || !captureB) return;
-    const provA = getProvider(captureA.provider ?? initialProvider ?? "wayback");
-    const provB = getProvider(captureB.provider ?? initialProvider ?? "wayback");
+    const provA = getProvider(captureA.provider ?? initialProviderA ?? "wayback");
+    const provB = getProvider(captureB.provider ?? initialProviderB ?? "wayback");
     if (!provA.supportsPreview || !provB.supportsPreview) {
-      setDiffError("Text comparison isn't supported for metadata-only archive sources.");
+      setDiffError(
+        "Text comparison requires two preview-capable archive sources. Switch to a Wayback Machine, Arquivo.pt, UKGWA, or Estonian Web Archive capture.",
+      );
       return;
     }
 
@@ -321,7 +445,7 @@ export function CompareView({
 
     loadDiff();
     return () => controller.abort();
-  }, [mode, captureA, captureB, initialProvider, url, diffReloadKey]);
+  }, [mode, captureA, captureB, initialProviderA, initialProviderB, url, diffReloadKey]);
 
   const diffLines = useMemo(() => {
     if (!inspectA || !inspectB) return [];
@@ -342,12 +466,24 @@ export function CompareView({
   );
 
   const navigateCompare = useCallback(
-    (nextA: string, nextB: string) => {
-      router.push(
-        `/compare?url=${encodeURIComponent(url)}&a=${nextA}&b=${nextB}&provider=${initialProvider ?? "wayback"}`,
-      );
+    (nextA: string, nextB: string, nextPa?: string, nextPb?: string) => {
+      const qs = new URLSearchParams({
+        url,
+        a: nextA,
+        b: nextB,
+      });
+      const resolvedPa = nextPa ?? captureA?.provider ?? initialProviderA;
+      const resolvedPb = nextPb ?? captureB?.provider ?? initialProviderB;
+      if (resolvedPa) {
+        qs.set("pa", resolvedPa);
+        qs.set("provider", resolvedPa);
+      }
+      if (resolvedPb) {
+        qs.set("pb", resolvedPb);
+      }
+      router.push(`/compare?${qs.toString()}`);
     },
-    [initialProvider, router, url],
+    [captureA?.provider, captureB?.provider, initialProviderA, initialProviderB, router, url],
   );
 
   const stepYearB = useCallback(
@@ -356,19 +492,32 @@ export function CompareView({
       const index = years.indexOf(Number(yearB));
       const next = years[index + delta];
       if (next !== undefined) {
-        navigateCompare(captureA?.timestamp ?? yearA, String(next));
+        navigateCompare(
+          captureA?.timestamp ?? yearA,
+          String(next),
+          captureA?.provider,
+          undefined,
+        );
       }
     },
-    [captureA?.timestamp, navigateCompare, yearA, yearB, years],
+    [captureA?.provider, captureA?.timestamp, navigateCompare, yearA, yearB, years],
   );
 
   const swapSnapshots = useCallback(() => {
     const nextA = captureB?.timestamp ?? yearB;
     const nextB = captureA?.timestamp ?? yearA;
     if (nextA && nextB) {
-      navigateCompare(nextA, nextB);
+      navigateCompare(nextA, nextB, captureB?.provider, captureA?.provider);
     }
-  }, [captureA?.timestamp, captureB?.timestamp, navigateCompare, yearA, yearB]);
+  }, [
+    captureA?.provider,
+    captureA?.timestamp,
+    captureB?.provider,
+    captureB?.timestamp,
+    navigateCompare,
+    yearA,
+    yearB,
+  ]);
 
   useEffect(() => {
     function handleCompareShortcuts(event: globalThis.KeyboardEvent) {
@@ -422,20 +571,25 @@ export function CompareView({
     setDividerPos(Math.max(10, Math.min(90, pos)));
   }, []);
 
-  function handlePointerDown(event: React.PointerEvent) {
-    if (mode === "overlay" || mode === "diff") return;
+  function handleHandlePointerDown(event: React.PointerEvent) {
+    if (mode !== "split" && mode !== "wipe") return;
+    event.preventDefault();
+    event.stopPropagation();
     draggingRef.current = true;
+    setIsDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     updateDivider(event.clientX);
   }
 
-  function handlePointerMove(event: React.PointerEvent) {
-    if (!draggingRef.current || mode === "overlay" || mode === "diff") return;
+  function handleHandlePointerMove(event: React.PointerEvent) {
+    if (!draggingRef.current || (mode !== "split" && mode !== "wipe")) return;
     updateDivider(event.clientX);
   }
 
-  function handlePointerUp() {
+  function handleHandlePointerUp() {
+    if (!draggingRef.current) return;
     draggingRef.current = false;
+    setIsDragging(false);
   }
 
   function handleDividerKeyDown(event: React.KeyboardEvent) {
@@ -504,8 +658,7 @@ export function CompareView({
           No archived captures found.
         </h2>
         <p className="mt-3 text-sm text-ink-muted">
-          The Internet Archive doesn&apos;t appear to have a snapshot for this
-          address.
+          No connected archives appear to hold a snapshot for this address.
         </p>
         <div className="mt-6">
           <Button variant="secondary" href="/">
@@ -537,8 +690,8 @@ export function CompareView({
     );
   }
 
-  const providerA = getProvider(captureA?.provider ?? initialProvider ?? "wayback");
-  const providerB = getProvider(captureB?.provider ?? initialProvider ?? "wayback");
+  const providerA = getProvider(captureA?.provider ?? initialProviderA ?? "wayback");
+  const providerB = getProvider(captureB?.provider ?? initialProviderB ?? "wayback");
   const urlA = captureA ? providerA.replayUrl(captureA.timestamp, url) : "#";
   const urlB = captureB ? providerB.replayUrl(captureB.timestamp, url) : "#";
 
@@ -549,13 +702,77 @@ export function CompareView({
   if (captureB?.timestamp ?? yearB) {
     shareParams.set("b", captureB?.timestamp ?? yearB!);
   }
+  shareParams.set("pa", providerA.id);
+  shareParams.set("pb", providerB.id);
   shareParams.set("provider", providerA.id);
   const compareSharePath = `/compare?${shareParams.toString()}`;
   const timeSpan = formatTimeSpan(captureA?.timestamp, captureB?.timestamp);
   const frameHeightClass = tallFrame ? "h-[78vh]" : "h-[50vh] sm:h-[60vh]";
 
+  const sameCaptureSelected = Boolean(
+    captureA &&
+      captureB &&
+      captureA.timestamp === captureB.timestamp &&
+      providerA.id === providerB.id,
+  );
+
   const addedCount = diffLines.filter((d) => d.kind === "added").length;
   const removedCount = diffLines.filter((d) => d.kind === "removed").length;
+
+  function renderUnsupportedFrame(
+    sideLabel: "A" | "B",
+    capture: Capture,
+    prov: ReturnType<typeof getProvider>,
+    externalUrl: string,
+    allSideCaptures: Capture[],
+    onSelectAlternative: (alt: Capture) => void,
+  ) {
+    const previewAlt = allSideCaptures.find(
+      (c) => getProvider(c.provider).supportsPreview,
+    );
+    return (
+      <div
+        className={`flex flex-col items-center justify-center gap-3 bg-card px-6 text-center ${frameHeightClass}`}
+      >
+        <p className="font-serif text-lg text-ink">
+          Snapshot {sideLabel}: Preview unavailable inline
+        </p>
+        <p className="max-w-xs text-xs leading-relaxed text-ink-muted">
+          {prov.name} either restricts embedded framing or indexes metadata
+          without inline playback.
+        </p>
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-4 text-xs">
+          {prov.id !== "commoncrawl" && (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="u-link font-medium text-sienna-deep"
+            >
+              Open in {prov.name} ↗
+            </a>
+          )}
+          <a
+            href={`https://web.archive.org/web/${capture.timestamp}/${url}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="u-link text-ink-muted hover:text-ink"
+          >
+            Check Wayback ↗
+          </a>
+          {previewAlt && (
+            <button
+              type="button"
+              onClick={() => onSelectAlternative(previewAlt)}
+              className="u-link text-sienna-deep"
+            >
+              Switch to {getProvider(previewAlt.provider).name}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -591,45 +808,47 @@ export function CompareView({
           )}
         </form>
 
-        {years.length > 1 && (
-          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
-            <span className="text-ink-faint">Presets</span>
-            <button
-              type="button"
-              onClick={() =>
-                navigateCompare(String(years[0]), String(years[years.length - 1]))
-              }
-              className="u-link hover:text-ink"
-            >
-              Earliest vs Latest
-            </button>
-            {years[years.length - 1] - years[0] >= 8 && (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+          {years.length > 1 && (
+            <>
+              <span className="text-ink-faint">Presets</span>
               <button
                 type="button"
-                onClick={() => applyYearSpanPreset(10)}
+                onClick={() =>
+                  navigateCompare(String(years[0]), String(years[years.length - 1]))
+                }
                 className="u-link hover:text-ink"
               >
-                10-year gap
+                Earliest vs Latest
               </button>
-            )}
-            {years[years.length - 1] - years[0] >= 4 && (
-              <button
-                type="button"
-                onClick={() => applyYearSpanPreset(5)}
-                className="u-link hover:text-ink"
-              >
-                5-year gap
-              </button>
-            )}
-            <Link href={`/archive/${url}`} className="u-link text-sienna-deep">
-              Full timeline →
-            </Link>
-          </div>
-        )}
+              {years[years.length - 1] - years[0] >= 8 && (
+                <button
+                  type="button"
+                  onClick={() => applyYearSpanPreset(10)}
+                  className="u-link hover:text-ink"
+                >
+                  10-year gap
+                </button>
+              )}
+              {years[years.length - 1] - years[0] >= 4 && (
+                <button
+                  type="button"
+                  onClick={() => applyYearSpanPreset(5)}
+                  className="u-link hover:text-ink"
+                >
+                  5-year gap
+                </button>
+              )}
+            </>
+          )}
+          <Link href={`/archive/${url}`} className="u-link text-sienna-deep">
+            Full timeline →
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        {(years.length > 1 || capturesA.length > 1) && yearA && yearB && (
+        {(years.length > 0 || capturesA.length > 0 || capturesB.length > 0) && yearA && yearB && (
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="compare-year-a" className="text-xs text-ink-faint uppercase">
               A
@@ -639,7 +858,12 @@ export function CompareView({
               value={yearA}
               disabled={years.length <= 1}
               onChange={(e) =>
-                navigateCompare(e.target.value, captureB?.timestamp ?? yearB)
+                navigateCompare(
+                  e.target.value,
+                  captureB?.timestamp ?? yearB,
+                  sourceFilterA === "all" ? undefined : sourceFilterA,
+                  captureB?.provider,
+                )
               }
               className="rounded-lg border border-warmline bg-card px-2.5 py-1.5 text-sm text-ink shadow-whisper focus:border-sienna focus:outline-none disabled:opacity-60"
             >
@@ -649,22 +873,59 @@ export function CompareView({
                 </option>
               ))}
             </select>
-            {capturesA.length > 1 && captureA && (
+
+            {sourcesA.length > 1 && (
               <select
-                aria-label="Capture A timestamp"
-                value={captureA.timestamp}
+                aria-label="Source for Snapshot A"
+                value={sourceFilterA}
                 onChange={(e) => {
-                  const found = capturesA.find((c) => c.timestamp === e.target.value);
-                  if (found) setCaptureA(found);
+                  const nextSrc = e.target.value;
+                  setSourceFilterA(nextSrc);
+                  if (nextSrc !== "all") {
+                    const match = capturesA.find((c) => c.provider === nextSrc);
+                    if (match) setCaptureA(match);
+                  }
                 }}
                 className="max-w-36 rounded-lg border border-warmline bg-card px-2 py-1.5 text-xs text-ink-muted shadow-whisper focus:border-sienna focus:outline-none"
               >
-                {capturesA.slice(0, 40).map((c) => (
-                  <option key={c.timestamp} value={c.timestamp}>
-                    {formatDate(c.timestamp)}
+                <option value="all">All sources ({sourcesA.length})</option>
+                {sourcesA.map((id) => (
+                  <option key={id} value={id}>
+                    {getProvider(id).name}
                   </option>
                 ))}
               </select>
+            )}
+
+            {visibleCapturesA.length > 1 && captureA && (
+              <select
+                aria-label="Capture A timestamp"
+                value={captureKey(captureA)}
+                onChange={(e) => {
+                  const found = visibleCapturesA.find(
+                    (c) => captureKey(c) === e.target.value,
+                  );
+                  if (found) setCaptureA(found);
+                }}
+                className="max-w-44 rounded-lg border border-warmline bg-card px-2 py-1.5 text-xs text-ink-muted shadow-whisper focus:border-sienna focus:outline-none"
+              >
+                {visibleCapturesA.map((c) => (
+                  <option key={captureKey(c)} value={captureKey(c)}>
+                    {formatDate(c.timestamp)} · {formatTime(c.timestamp).replace(" UTC", "")}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {isMonthScopedA && (
+              <button
+                type="button"
+                onClick={() => setExpandYearA(true)}
+                className="u-link text-[11px] text-ink-faint hover:text-ink"
+                title={`Load all captures from ${yearA}`}
+              >
+                All {yearA}
+              </button>
             )}
 
             <button
@@ -685,7 +946,12 @@ export function CompareView({
               value={yearB}
               disabled={years.length <= 1}
               onChange={(e) =>
-                navigateCompare(captureA?.timestamp ?? yearA, e.target.value)
+                navigateCompare(
+                  captureA?.timestamp ?? yearA,
+                  e.target.value,
+                  captureA?.provider,
+                  sourceFilterB === "all" ? undefined : sourceFilterB,
+                )
               }
               className="rounded-lg border border-warmline bg-card px-2.5 py-1.5 text-sm text-ink shadow-whisper focus:border-sienna focus:outline-none disabled:opacity-60"
             >
@@ -695,22 +961,60 @@ export function CompareView({
                 </option>
               ))}
             </select>
-            {capturesB.length > 1 && captureB && (
+
+            {sourcesB.length > 1 && (
               <select
-                aria-label="Capture B timestamp"
-                value={captureB.timestamp}
+                aria-label="Source for Snapshot B"
+                value={sourceFilterB}
                 onChange={(e) => {
-                  const found = capturesB.find((c) => c.timestamp === e.target.value);
-                  if (found) setCaptureB(found);
+                  const nextSrc = e.target.value;
+                  setSourceFilterB(nextSrc);
+                  if (nextSrc !== "all") {
+                    const list = capturesB.filter((c) => c.provider === nextSrc);
+                    const match = list[list.length - 1];
+                    if (match) setCaptureB(match);
+                  }
                 }}
                 className="max-w-36 rounded-lg border border-warmline bg-card px-2 py-1.5 text-xs text-ink-muted shadow-whisper focus:border-sienna focus:outline-none"
               >
-                {capturesB.slice(0, 40).map((c) => (
-                  <option key={c.timestamp} value={c.timestamp}>
-                    {formatDate(c.timestamp)}
+                <option value="all">All sources ({sourcesB.length})</option>
+                {sourcesB.map((id) => (
+                  <option key={id} value={id}>
+                    {getProvider(id).name}
                   </option>
                 ))}
               </select>
+            )}
+
+            {visibleCapturesB.length > 1 && captureB && (
+              <select
+                aria-label="Capture B timestamp"
+                value={captureKey(captureB)}
+                onChange={(e) => {
+                  const found = visibleCapturesB.find(
+                    (c) => captureKey(c) === e.target.value,
+                  );
+                  if (found) setCaptureB(found);
+                }}
+                className="max-w-44 rounded-lg border border-warmline bg-card px-2 py-1.5 text-xs text-ink-muted shadow-whisper focus:border-sienna focus:outline-none"
+              >
+                {visibleCapturesB.map((c) => (
+                  <option key={captureKey(c)} value={captureKey(c)}>
+                    {formatDate(c.timestamp)} · {formatTime(c.timestamp).replace(" UTC", "")}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {isMonthScopedB && (
+              <button
+                type="button"
+                onClick={() => setExpandYearB(true)}
+                className="u-link text-[11px] text-ink-faint hover:text-ink"
+                title={`Load all captures from ${yearB}`}
+              >
+                All {yearB}
+              </button>
             )}
           </div>
         )}
@@ -824,7 +1128,7 @@ export function CompareView({
           )}
           {captureA && (
             <Link
-              href={`/snapshot/${url}/${captureA.timestamp}?provider=${captureA.provider}`}
+              href={`/snapshot/${url}/${captureA.timestamp}?provider=${encodeURIComponent(providerA.id)}`}
               className="u-link text-sienna-deep"
             >
               Open A ↗
@@ -832,7 +1136,7 @@ export function CompareView({
           )}
           {captureB && (
             <Link
-              href={`/snapshot/${url}/${captureB.timestamp}?provider=${captureB.provider}`}
+              href={`/snapshot/${url}/${captureB.timestamp}?provider=${encodeURIComponent(providerB.id)}`}
               className="u-link text-sienna-deep"
             >
               Open B ↗
@@ -841,9 +1145,9 @@ export function CompareView({
         </div>
       </div>
 
-      {years.length === 1 && capturesA.length <= 1 && (
+      {sameCaptureSelected && (
         <p role="status" className="text-xs text-ink-muted">
-          Only one capture is currently available for this site, so both sides display the same snapshot.
+          Snapshot A and Snapshot B currently point to the exact same capture. Pick another year, timestamp, or archive source above to compare two different moments.
         </p>
       )}
 
@@ -855,7 +1159,7 @@ export function CompareView({
             </div>
           ) : diffError ? (
             <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
-              <p className="text-sm text-ink-muted">{diffError}</p>
+              <p className="max-w-md text-sm text-ink-muted">{diffError}</p>
               <button
                 type="button"
                 onClick={() => setDiffReloadKey((k) => k + 1)}
@@ -869,7 +1173,7 @@ export function CompareView({
               <div className="grid gap-6 border-b border-warmline/60 pb-6 sm:grid-cols-2">
                 <div>
                   <p className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
-                    Snapshot A · {formatDate(inspectA.timestamp)}
+                    Snapshot A · {formatDate(inspectA.timestamp)} · {providerA.name}
                   </p>
                   <p className="mt-1.5 font-serif text-xl text-ink">
                     {inspectA.title}
@@ -880,7 +1184,7 @@ export function CompareView({
                 </div>
                 <div>
                   <p className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
-                    Snapshot B · {formatDate(inspectB.timestamp)}
+                    Snapshot B · {formatDate(inspectB.timestamp)} · {providerB.name}
                   </p>
                   <p className="mt-1.5 font-serif text-xl text-ink">
                     {inspectB.title}
@@ -945,10 +1249,6 @@ export function CompareView({
         <div
           ref={containerRef}
           className="relative overflow-hidden rounded-xl border border-warmline/60 shadow-whisper"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
         >
           <div
             className="grid gap-0 sm:[grid-template-columns:var(--compare-split)_1fr]"
@@ -959,28 +1259,58 @@ export function CompareView({
             }
           >
             <div className="flex min-w-0 flex-col border-b border-warmline/60 sm:border-r sm:border-b-0">
-              <div className="flex items-center justify-between bg-card px-5 py-3">
-                <span className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
-                  Snapshot A
-                </span>
-                <span className="text-sm text-ink tabular-nums">
-                  {captureA ? formatDate(captureA.timestamp) : yearA}
-                </span>
+              <div className="flex items-center justify-between gap-2 border-b border-warmline/40 bg-card px-5 py-3">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
+                    Snapshot A
+                  </span>
+                  <span className="truncate text-xs text-ink-faint">
+                    {providerA.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-sm text-ink tabular-nums">
+                    {captureA ? formatDate(captureA.timestamp) : yearA}
+                  </span>
+                  {captureA && providerA.supportsPreview && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setFrameKeyA((k) => k + 1)}
+                        className="u-link text-[11px] text-ink-muted hover:text-ink"
+                        title="Reload Snapshot A frame"
+                      >
+                        Reload
+                      </button>
+                      <a
+                        href={urlA}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="u-link text-[11px] text-sienna-deep"
+                        title={`Open Snapshot A in ${providerA.name}`}
+                      >
+                        Replay ↗
+                      </a>
+                    </>
+                  )}
+                </div>
               </div>
               {captureA ? (
                 providerA.supportsPreview ? (
                   <iframe
+                    key={`a-${captureA.timestamp}-${providerA.id}-${frameKeyA}`}
                     src={urlA}
                     title={`Snapshot A — ${url} ${formatDate(captureA.timestamp)}`}
                     className={`w-full border-0 bg-white ${frameHeightClass}`}
-                    style={{ pointerEvents: "none" }}
-                    tabIndex={-1}
-                    aria-hidden="true"
+                    style={{ pointerEvents: isDragging ? "none" : "auto" }}
+                    sandbox="allow-scripts allow-same-origin allow-forms"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className={`flex items-center justify-center bg-card px-4 text-center text-sm text-ink-muted ${frameHeightClass}`}>
-                    Preview unavailable for {providerA.name}.
-                  </div>
+                  renderUnsupportedFrame("A", captureA, providerA, urlA, capturesA, (alt) => {
+                    setSourceFilterA("all");
+                    setCaptureA(alt);
+                  })
                 )
               ) : (
                 <div className={`flex items-center justify-center bg-card px-4 text-center text-sm text-ink-muted ${frameHeightClass}`}>
@@ -988,29 +1318,60 @@ export function CompareView({
                 </div>
               )}
             </div>
+
             <div className="flex min-w-0 flex-col">
-              <div className="flex items-center justify-between bg-card px-5 py-3">
-                <span className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
-                  Snapshot B
-                </span>
-                <span className="text-sm text-ink tabular-nums">
-                  {captureB ? formatDate(captureB.timestamp) : yearB}
-                </span>
+              <div className="flex items-center justify-between gap-2 border-b border-warmline/40 bg-card px-5 py-3">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xs font-medium tracking-[0.15em] text-ink-faint uppercase">
+                    Snapshot B
+                  </span>
+                  <span className="truncate text-xs text-ink-faint">
+                    {providerB.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-sm text-ink tabular-nums">
+                    {captureB ? formatDate(captureB.timestamp) : yearB}
+                  </span>
+                  {captureB && providerB.supportsPreview && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setFrameKeyB((k) => k + 1)}
+                        className="u-link text-[11px] text-ink-muted hover:text-ink"
+                        title="Reload Snapshot B frame"
+                      >
+                        Reload
+                      </button>
+                      <a
+                        href={urlB}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="u-link text-[11px] text-sienna-deep"
+                        title={`Open Snapshot B in ${providerB.name}`}
+                      >
+                        Replay ↗
+                      </a>
+                    </>
+                  )}
+                </div>
               </div>
               {captureB ? (
                 providerB.supportsPreview ? (
                   <iframe
+                    key={`b-${captureB.timestamp}-${providerB.id}-${frameKeyB}`}
                     src={urlB}
                     title={`Snapshot B — ${url} ${formatDate(captureB.timestamp)}`}
                     className={`w-full border-0 bg-white ${frameHeightClass}`}
-                    style={{ pointerEvents: "none" }}
-                    tabIndex={-1}
-                    aria-hidden="true"
+                    style={{ pointerEvents: isDragging ? "none" : "auto" }}
+                    sandbox="allow-scripts allow-same-origin allow-forms"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className={`flex items-center justify-center bg-card px-4 text-center text-sm text-ink-muted ${frameHeightClass}`}>
-                    Preview unavailable for {providerB.name}.
-                  </div>
+                  renderUnsupportedFrame("B", captureB, providerB, urlB, capturesB, (alt) => {
+                    setSourceFilterB("all");
+                    setCaptureB(alt);
+                  })
                 )
               ) : (
                 <div className={`flex items-center justify-center bg-card px-4 text-center text-sm text-ink-muted ${frameHeightClass}`}>
@@ -1021,17 +1382,22 @@ export function CompareView({
           </div>
 
           <div
-            className="compare-divider absolute inset-y-0 z-10 hidden w-0.5 bg-sienna sm:block"
+            className="compare-divider absolute inset-y-0 z-10 hidden w-6 -translate-x-1/2 cursor-col-resize touch-none select-none sm:flex sm:items-center sm:justify-center"
             style={{ left: `${dividerPos}%` }}
             role="separator"
             aria-orientation="vertical"
-            aria-label="Comparison divider"
+            aria-label="Comparison divider — drag or press left and right arrow keys"
             aria-valuenow={Math.round(dividerPos)}
             aria-valuemin={10}
             aria-valuemax={90}
             tabIndex={0}
+            onPointerDown={handleHandlePointerDown}
+            onPointerMove={handleHandlePointerMove}
+            onPointerUp={handleHandlePointerUp}
+            onPointerCancel={handleHandlePointerUp}
             onKeyDown={handleDividerKeyDown}
           >
+            <span aria-hidden="true" className="h-full w-0.5 bg-sienna" />
             <span
               aria-hidden="true"
               className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-sienna text-card shadow-lift"
@@ -1052,65 +1418,92 @@ export function CompareView({
         <div
           ref={containerRef}
           className="relative overflow-hidden rounded-xl border border-warmline/60 bg-card shadow-whisper"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
         >
-          <div className="flex items-center justify-between border-b border-warmline/60 bg-card px-5 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warmline/60 bg-card px-5 py-3 text-xs">
             <span className="text-ink-muted tabular-nums">
-              A: {captureA ? formatDate(captureA.timestamp) : yearA}
+              {mode === "wipe" ? "Left · " : ""}A: {captureA ? formatDate(captureA.timestamp) : yearA} ({providerA.name})
             </span>
             <span className="text-ink-muted tabular-nums">
-              B: {captureB ? formatDate(captureB.timestamp) : yearB}
+              {mode === "wipe" ? "Right · " : ""}B: {captureB ? formatDate(captureB.timestamp) : yearB} ({providerB.name})
             </span>
           </div>
 
           <div className={`relative w-full bg-white ${tallFrame ? "h-[78vh]" : "h-[60vh]"}`}>
             {captureA && providerA.supportsPreview ? (
               <iframe
+                key={`wipe-a-${captureA.timestamp}-${providerA.id}-${frameKeyA}`}
                 src={urlA}
                 title={`Snapshot A — ${url} ${formatDate(captureA.timestamp)}`}
                 className="absolute inset-0 h-full w-full border-0 bg-white"
-                style={{ pointerEvents: "none" }}
-                tabIndex={-1}
-                aria-hidden="true"
+                style={{
+                  pointerEvents:
+                    isDragging || mode === "overlay" ? "none" : "auto",
+                }}
+                sandbox="allow-scripts allow-same-origin allow-forms"
+                referrerPolicy="no-referrer"
               />
+            ) : captureA ? (
+              <div className="absolute inset-0 flex items-center justify-center bg-card">
+                {renderUnsupportedFrame("A", captureA, providerA, urlA, capturesA, (alt) => {
+                  setSourceFilterA("all");
+                  setCaptureA(alt);
+                })}
+              </div>
             ) : (
               <div className="absolute inset-0 flex items-center justify-center bg-card text-sm text-ink-muted">
                 Snapshot A preview unavailable.
               </div>
             )}
 
-            {captureB && providerB.supportsPreview && (
+            {captureB && providerB.supportsPreview ? (
               <iframe
+                key={`wipe-b-${captureB.timestamp}-${providerB.id}-${frameKeyB}`}
                 src={urlB}
                 title={`Snapshot B — ${url} ${formatDate(captureB.timestamp)}`}
                 className="absolute inset-0 h-full w-full border-0 bg-white"
                 style={{
-                  pointerEvents: "none",
+                  pointerEvents: isDragging ? "none" : "auto",
                   ...(mode === "wipe"
                     ? { clipPath: `inset(0 0 0 ${dividerPos}%)` }
                     : { opacity: overlayOpacity / 100 }),
                 }}
-                tabIndex={-1}
-                aria-hidden="true"
+                sandbox="allow-scripts allow-same-origin allow-forms"
+                referrerPolicy="no-referrer"
               />
-            )}
+            ) : captureB ? (
+              <div
+                className="absolute inset-0 flex items-center justify-center bg-card"
+                style={
+                  mode === "wipe"
+                    ? { clipPath: `inset(0 0 0 ${dividerPos}%)` }
+                    : { opacity: overlayOpacity / 100 }
+                }
+              >
+                {renderUnsupportedFrame("B", captureB, providerB, urlB, capturesB, (alt) => {
+                  setSourceFilterB("all");
+                  setCaptureB(alt);
+                })}
+              </div>
+            ) : null}
 
             {mode === "wipe" && (
               <div
-                className="compare-divider absolute inset-y-0 z-10 w-0.5 bg-sienna"
+                className="compare-divider absolute inset-y-0 z-10 flex w-6 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center select-none"
                 style={{ left: `${dividerPos}%` }}
                 role="separator"
                 aria-orientation="vertical"
-                aria-label="Wipe curtain divider"
+                aria-label="Wipe curtain divider — drag or press left and right arrow keys"
                 aria-valuenow={Math.round(dividerPos)}
                 aria-valuemin={10}
                 aria-valuemax={90}
                 tabIndex={0}
+                onPointerDown={handleHandlePointerDown}
+                onPointerMove={handleHandlePointerMove}
+                onPointerUp={handleHandlePointerUp}
+                onPointerCancel={handleHandlePointerUp}
                 onKeyDown={handleDividerKeyDown}
               >
+                <span aria-hidden="true" className="h-full w-0.5 bg-sienna" />
                 <span
                   aria-hidden="true"
                   className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-sienna text-card shadow-lift"

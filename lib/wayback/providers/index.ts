@@ -10,6 +10,9 @@ import { waybackProvider } from "./wayback";
 import { arquivoProvider } from "./arquivo";
 import { commonCrawlProvider } from "./commoncrawl";
 import { icelandProvider } from "./iceland";
+import { ukgwaProvider } from "./ukgwa";
+import { eotProvider, untProvider } from "./unt";
+import { webcitationProvider } from "./webcitation";
 import {
   ukWebArchive,
   stanfordArchive,
@@ -419,9 +422,23 @@ const nationalProviders = [
 export const providers: ArchiveProvider[] = [
   waybackProvider,
   arquivoProvider,
+  ukgwaProvider,
+  eotProvider,
+  untProvider,
+  estonianArchive,
+  ukWebArchive,
+  nlnz,
+  austrianArchive,
   commonCrawlProvider,
+  webcitationProvider,
   icelandProvider,
-  ...nationalProviders,
+  ...nationalProviders.filter(
+    (p) =>
+      p.id !== "estonia" &&
+      p.id !== "ukwa" &&
+      p.id !== "nlnz" &&
+      p.id !== "austria",
+  ),
 ];
 
 export function getProvider(id: string | null): ArchiveProvider {
@@ -430,13 +447,25 @@ export function getProvider(id: string | null): ArchiveProvider {
 
 const CONCURRENCY = 30;
 
-const primaryProviders = providers.slice(0, 4);
+export const primaryProviders: ArchiveProvider[] = [
+  waybackProvider,
+  arquivoProvider,
+  ukgwaProvider,
+  eotProvider,
+  untProvider,
+  estonianArchive,
+  ukWebArchive,
+  nlnz,
+  austrianArchive,
+  commonCrawlProvider,
+  webcitationProvider,
+];
 
 async function fetchProviders(
   providerList: ArchiveProvider[],
   url: string,
   opts?: FetchOptions,
-  maxRetries = 1,
+  maxRetries = 0,
 ): Promise<ProviderResult[]> {
   const results: ProviderResult[] = [];
   for (let i = 0; i < providerList.length; i += CONCURRENCY) {
@@ -444,10 +473,11 @@ async function fetchProviders(
     const batchResults = await Promise.all(
       batch.map(async (provider) => {
         try {
+          const retries = provider.id === "wayback" ? Math.max(maxRetries, 1) : maxRetries;
           const captures = await withRetry(
             () => provider.fetchCaptures(url, opts),
             provider.id,
-            maxRetries,
+            retries,
           );
           return { provider, captures };
         } catch (error) {
@@ -464,28 +494,33 @@ async function fetchProviders(
   return results;
 }
 
-const FALLBACK_LIMIT = 10;
-
 export async function fetchFromAllProviders(
   url: string,
   opts?: FetchOptions,
 ): Promise<ProviderResult[]> {
-  const primaryResults = await fetchProviders(primaryProviders, url, opts, 1);
+  const primaryResults = await fetchProviders(primaryProviders, url, opts, 0);
   const primaryHasCaptures = primaryResults.some(
     (r) => !r.error && r.captures.length > 0,
   );
   if (primaryHasCaptures) {
     return primaryResults;
   }
-  const fallbackProviders = nationalProviders.slice(0, FALLBACK_LIMIT);
-  const nationalResults = await fetchProviders(fallbackProviders, url, opts, 0);
-  return [...primaryResults, ...nationalResults];
+  const icelandResult = await fetchProviders([icelandProvider], url, opts, 0);
+  return [...primaryResults, ...icelandResult];
 }
 
 const PRIORITY = [
   "wayback",
   "arquivo",
+  "ukgwa",
+  "eot",
+  "unt",
+  "estonia",
+  "ukwa",
+  "nlnz",
+  "austria",
   "commoncrawl",
+  "webcitation",
   "iceland",
   ...nationalProviders.map((p) => p.id),
 ];
@@ -493,9 +528,11 @@ const PRIORITY = [
 export function mergeCaptures(results: ProviderResult[]): ProviderCapture[] {
   const seen = new Set<string>();
   const merged: ProviderCapture[] = [];
-  const sorted = [...results].sort(
-    (a, b) => PRIORITY.indexOf(a.provider.id) - PRIORITY.indexOf(b.provider.id),
-  );
+  const sorted = [...results].sort((a, b) => {
+    const ia = PRIORITY.indexOf(a.provider.id);
+    const ib = PRIORITY.indexOf(b.provider.id);
+    return (ia === -1 ? 9999 : ia) - (ib === -1 ? 9999 : ib);
+  });
   for (const result of sorted) {
     for (const capture of result.captures) {
       if (!seen.has(capture.timestamp)) {

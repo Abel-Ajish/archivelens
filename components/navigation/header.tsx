@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { label: "Timeline", href: "/timeline" },
   { label: "Compare", href: "/compare" },
   { label: "Saved", href: "/saved" },
+  { label: "Sources", href: "/sources" },
   { label: "About", href: "/about" },
 ];
 
